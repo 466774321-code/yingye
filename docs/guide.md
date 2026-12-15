@@ -173,6 +173,8 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | exportMovie、exportPdf、exportViewer | WebM、PDF 和单文件静态阅览版，均异步返回 Blob |
 | viewerData(p, options) | 逐页 JPEG、检索文本及跳转多边形，显式设置 notes 为 true 才带讲稿 |
 | createTrials(p, index, actual, {limit:3}) | 由实测截图生成静态对照工程和候选说明，limit 可取 1 至 12 |
+| compareDeck(p, images, options) | 异步逐页比较，返回 pages 及全稿平均 mae、changedRatio。按需设置 includeDiff 为 true |
+| refineExport(p, renderer, options) | 对照导出并整稿复测，异步返回 project、PPTX blob 和 report |
 | compareTrials(trials, images) | 按对照稿页序传入全部截图 Data URL，得到逐页结果、最低误差项及可选修改指令 |
 
 时间轴参数均使用毫秒。draw 适合纯图形同步预览，有视频时使用异步 seek 或 frame。用完调用 dispose 释放音视频与模型资源。
@@ -205,6 +207,25 @@ if (result.patches.length) {
 }
 ~~~
 
+
+### 接入放映软件做整稿复测
+
+有整稿截图时先调用 `Yingye.compareDeck(p, images)`。images 为按页序排列的 PNG 或 JPEG Data URL 数组，也可以传 `{count, read: async index => dataURL}` 逐页读取。页码 index 从 0 开始。请提供完整的 16∶9 页面，避免工具栏、黑边和动画中间帧。
+
+若能程序化驱动放映软件，传给 refineExport 的 renderer 函数会收到 PPTX Blob 和 `{pass, phase, count, index}`。它要用同一软件和设置把文稿渲染为截图并按上面的格式返回。pass 从 0 开始。phase 依次可能为 baseline（原始文件）、trial（指定 index 页的静态对照稿）和 verify（改动后的整稿）。每一轮都要返回该轮全部 count 页。
+
+~~~js
+const {project, blob, report} = await Yingye.refineExport(p, renderer, {
+  limit: 4, maxChanges: 2, threshold: 28, minGain: 0.02
+})
+console.table(report.patches)
+console.log(report.before.mae, report.after.mae, report.textAfter)
+~~~
+
+- 每页只试验有明显差异的可编辑艺术字。保留普通正文、已锁定对象、母版和指定导出方式的文字。「编辑优先」模式只比较。limit 默认取 3 和最高分并列对象数的较大值，上限为 12。
+- 每页至多将一个对象按图片导出。maxChanges 限制整稿总数，默认为页数，设 0 只比较。minGain 指单页 RGB 平均误差至少降低的绝对值，误差必须严格下降，变化像素比例也不能上升。
+- 最后以实际整稿复测。未改页退化则退回初始文件，未通过的改动会撤回，剩余改动最多再复测一次。report.trials、rejected 和 patches 记录对照结果、撤回原因和最终采用的设置。
+- 原始工程不变。修改网页或模板页时，工程副本中对应页面会转换成画布图层。转图的对象在 PPTX 中失去文字编辑能力，在工程里仍可改字和撤销导出设置。静态截图无法证明动效和交互正常，请在目标播放器试放。
 
 ## 源码构建与验收
 

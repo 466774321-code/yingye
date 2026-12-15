@@ -1330,6 +1330,57 @@ async function boxChecks(page){
   await exportPptx(page,file('web-boxes.pptx'),'boxProject')
 }
 
+async function proofChecks(page){
+  const result=await page.evaluate(async()=>{
+    const api=Yingye
+    const label=(id,y)=>({id,type:'text',warp:'textPlain',x:100,y,w:640,h:175,text:'LIGHT',size:116,
+      color:'#1556CA',animation:{type:'fade',duration:410}})
+    const p={name:'回读校样',slides:[0,1,2].map(i=>({id:'p'+i,type:'canvas',title:'页面 '+i,notes:'讲稿 '+i,layers:[
+      label('title',80),{...label('keep',360),exportAs:'native'},
+      {id:'group',type:'group',x:810,y:220,w:360,h:220,locked:true,children:[{...label('locked',0),x:0,w:280}]}]}))}
+    const old=JSON.stringify(p)
+    const exact=await api.renderSlide(p,0)
+    const blank=await api.renderSlide({name:'空',slides:[{type:'canvas',layers:[]}]})
+    const base=[blank,blank,exact]
+    const summary=await api.compareDeck(p,base)
+    const calls=[]
+    let saved
+    async function run(mode,options={}){
+      const response=await api.refineExport(p,async(blob,{phase,index,count,pass})=>{
+        if(mode==='retry')calls.push([phase,index,pass])
+        if(!blob.size)throw Error('空文件')
+        if(phase==='baseline'){saved=blob;return base}
+        if(phase==='trial'){
+          if(count!==2)throw Error('受到保护的对象进入对照稿')
+          return {count,read:i=>i===0?blank:exact}
+        }
+        if(mode==='regression')return [exact,exact,blank]
+        if(mode==='fail')return base
+        return [exact,blank,exact]
+      },options)
+      return {...response,original:response.blob===saved}
+    }
+    const retry=await run('retry')
+    const actual=await api.importPptx(retry.blob)
+    const rejected=await run('regression'),fail=await run('fail'),cap=await run('cap',{maxChanges:1})
+    let bad=0
+    for(const f of [()=>api.applyPatches(p,[{id:'locked',index:0,changes:{text:'改动'}}]),
+      ()=>api.compareDeck(p,base.slice(1)),()=>run('',{limit:13}),()=>run('',{maxChanges:-1}),()=>api.refineExport(p,null)]){
+      try{await f()}catch{bad++}
+    }
+    return {bad,calls,kept:JSON.stringify(p)===old,exact:summary.pages[2].mae,patches:retry.report.patches,
+      lower:retry.report.after.mae<retry.report.before.mae,text:retry.report.textAfter,
+      cover:actual.project.slides[0].layers[0],next:actual.project.slides[1].layers[0].type,
+      fallback:rejected.original&&fail.original&&rejected.report.patches.length===0&&fail.report.patches.length===0,
+      limited:cap.report.patches.length===1&&cap.report.rejected[0].reason}
+  })
+  assert.deepEqual(result.patches,[{id:'title',index:0,changes:{exportAs:'image'}}])
+  assert.deepEqual(result.calls.map(a=>a[0]),['baseline','trial','trial','verify','verify'])
+  ok(result.kept&&result.lower&&result.exact===0&&result.text.editable===8,'整稿自动对照只接受复测改善的图层，撤回失败的单页并再导出')
+  ok(result.cover.type==='image'&&result.cover.animation.duration===410&&result.next==='text','复核后的真实文件保留原动画及其他页面的原生文字')
+  ok(result.bad===5&&result.fallback&&result.limited,'保护锁定组合和原生图层，未改页退化则返回原始文件，限制转图数量')
+}
+
 withStudio(async page=>{
   page.setDefaultTimeout(15000)
   await ui(page)
@@ -1360,5 +1411,6 @@ withStudio(async page=>{
   await numericTableChecks(page)
   await multiMotionChecks(page)
   await autoMediaChecks(page)
+  await proofChecks(page)
   await boxChecks(page)
 }).then(standalone).catch(e=>{console.error(e);process.exitCode=1})

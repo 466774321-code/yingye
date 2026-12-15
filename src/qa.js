@@ -353,12 +353,13 @@ async function createTrials(p,index,actual,options={}){
   const report=await compareExport(p,index,actual,{threshold:options.threshold,limit:12,includeDiff:false})
   return trialsFromReport(p,index,report,options)
 }
-async function compareTrials(trials,images){
+async function compareTrials(trials,images,options={}){
   const {project:trial,variants}=trials
-  if(!Array.isArray(images)||images.length!==variants.length||images.length!==trial.slides.length)throw Error('请按对照稿页序提供全部 '+variants.length+' 张完整截图')
+  if(variants.length!==trial.slides.length)throw Error('无效的对照稿')
+  const read=screenshotReader(images,variants.length)
   const results=[]
-  for(const [i,url] of images.entries()){
-    const {mae,changedRatio}=await compareExport(trial,0,url,{includeDiff:false})
+  for(let i=0;i<variants.length;i++){
+    const {mae,changedRatio}=await compareExport(trial,0,await read(i),{threshold:options.threshold,includeDiff:false})
     results.push({...variants[i],page:i+1,mae,changedRatio,delta:i?mae-results[0].mae:0})
   }
   const best=results.reduce((a,b)=>b.mae<a.mae?b:a)
@@ -378,8 +379,12 @@ function applyOne(p,{index,id,changes}){
   if(!id||typeof id!=='string') throw Error('请填写修改对象的 ID')
   const page=pageAt(p,index)
   if(page.issues.length) throw Error(page.issues.join('\n'))
+  const protectedIds=new Set()
+  walk(page.layers,(layer,parent)=>{
+    if(layer.locked||layer.master||protectedIds.has(parent?.id))protectedIds.add(layer.id)
+  })
   const compiled=byId(page.layers,id)
-  if(!compiled||compiled.locked||compiled.master) throw Error('对象不存在或已锁定 '+id)
+  if(!compiled||protectedIds.has(id)) throw Error('对象不存在或已锁定 '+id)
   let s=p.slides[index]
   if(s.type!=='canvas'||!byId(s.layers,id)){
     s=p.slides[index]=asCanvas(s,index,p)
@@ -451,6 +456,6 @@ window.Yingye=Object.freeze({
   version:3,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
   preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,
   inspectLayout,renderSlide,renderOverview,motionPlan:motionSummary,createTimeline,renderFrame,exportMovie,detectOverlap,detectOverflow,checkContrast,
-  getEditability,textStacks,replaceStack,patchElement,applyPatches,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
+  compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
   toCanvas:(p,index)=>asCanvas(p.slides[index],index,p)
 })
