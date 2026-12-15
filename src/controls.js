@@ -478,6 +478,12 @@ function editLayer(t){
   node('hr',ed)
   if(t.type==='text') editText(t)
   if(t.type==='image') editPicture(t)
+  if(t.type==='webview'){
+    action(ed,'编辑网页与封面',()=>editWebview(t),'full accent')
+    action(ed,'从本页放映',()=>present(current),'full ghost')
+    field(ed,'替代文字','textarea',t.alt||'',v=>t.alt=v)
+    help((t.url?'双击修改网址。放映时点“载入网页”联网访问。':'双击编辑代码。放映时点“启动交互”。')+'普通 PPTX、PDF 和阅览版仅显示封面。')
+  }
   if(t.type==='media'){
     field(ed,'媒体播放','select',t.autoplay?'auto':'click',v=>t.autoplay=v==='auto',{values:{click:'单击播放',auto:'切页后自动播放'},rebuild:true})
     numeric(ed,'媒体音量',t,'volume',t.volume??.8,0,1)
@@ -522,8 +528,8 @@ function editLayer(t){
     action(ed,t.arrow===false?'添加箭头':'移除箭头',()=>mutate(()=>t.arrow=t.arrow===false))
   }
   if(['line','rect','ellipse','path','text','image'].includes(t.type)) addStroke(t)
-  if(!['table','chart','model3d','media'].includes(t.type)) effectsPanel(t)
-  if(t.type!=='media'){
+  if(!['table','chart','model3d','media','webview'].includes(t.type)) effectsPanel(t)
+  if(t.type!=='media'&&t.type!=='webview'){
     if(t.type!=='model3d'){
       const compiled=byId(activePage.layers,t.id)
       const values={'':'跟随全稿',native:'保留可编辑对象'}
@@ -625,7 +631,7 @@ function editPage(s){
   }
   action(ed,'转为自由画布',()=>{const page=asCanvas(s);mutate(()=>project.slides[current]=page)},'full ghost')
 }
-function iconFor(t){return ({path:'vector',chart:'chart',group:'grid',media:'play',model3d:'cube',formula:'math'})[t.type]||t.type}
+function iconFor(t){return ({path:'vector',chart:'chart',group:'grid',media:'play',model3d:'cube',formula:'math',webview:'code'})[t.type]||t.type}
 function layersPanel(s){
   heading('图层')
   if(s.type!=='canvas'){
@@ -669,11 +675,15 @@ function motionPanel(s){
     if(v==='auto') s.advance=1500
     else delete s.advance
   },{values:{manual:'手动',auto:'自动换页'},rebuild:true})
+  field(ed,'单击页面空白处','select',s.advanceOnClick===false?'stay':'next',v=>{
+    if(v==='stay')s.advanceOnClick=false
+    else delete s.advanceOnClick
+  },{values:{next:'换页',stay:'停留本页'}})
   if(s.advance!=null){
     numeric(ed,'动效结束后等待（毫秒）',s,'advance',s.advance,0,3600000)
     if(timeline(activePage).steps) help('本页含单击触发项。自动放映可选“与上一项同时”或“上一项之后”。')
   }
-  action(ed,'应用到全部页面',()=>mutate(()=>project.slides.forEach(item=>{item.transition=s.transition;item.duration=s.duration;item.advance=s.advance;item.direction=s.direction})),'full ghost')
+  action(ed,'应用到全部页面',()=>mutate(()=>project.slides.forEach(item=>{item.transition=s.transition;item.duration=s.duration;item.advance=s.advance;item.direction=s.direction;item.advanceOnClick=s.advanceOnClick})),'full ghost')
   node('hr',ed)
   const t=selectedRefs()[0]?.l
   heading('对象动效')

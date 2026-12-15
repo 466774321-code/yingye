@@ -9,9 +9,9 @@ async function release(){
   const archive=new JSZip()
   const files=[
     'LICENSE','README.md','docs/guide.md','docs/showcase.jpg','build.cjs','package.json','package-lock.json',
-    '.gitignore','.gitattributes','tests/studio.cjs','tests/clip.mp4','tests/openxml/Program.cs','tests/openxml/Validate.csproj'
+    '.gitignore','.gitattributes','tests/studio.cjs','tests/webview.cjs','tests/clip.mp4','tests/openxml/Program.cs','tests/openxml/Validate.csproj'
   ]
-  const folders={src:/\.(js|html|css)$/,scripts:/\.cjs$/,assets:/\.(jpg|png|glb|xml)$/}
+  const folders={src:/\.(js|html|css)$/,scripts:/\.(cjs|cmd)$/,assets:/\.(jpg|png|glb|xml)$/}
   for(const [folder,pattern] of Object.entries(folders)){
     for(const item of fs.readdirSync(path.join(root,folder),{withFileTypes:true})){
       if(item.isFile()&&!/^[.~]/.test(item.name)&&pattern.test(item.name))files.push(folder+'/'+item.name)

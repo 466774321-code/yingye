@@ -1,5 +1,5 @@
-// Read-only offline handout. Freeze pages after layout and keep only the
-// requested notes, accessible labels and explicit navigation targets.
+// The read-only handout never includes source code. Interactive export
+// adds isolated widgets on top of the same frozen slide and navigation.
 async function viewerData(input=project,options={}){
   const p=copyTree(input)
   await prepareFonts(p)
@@ -30,7 +30,10 @@ async function viewerData(input=project,options={}){
     const image=canvas.toDataURL('image/jpeg',quality)
     canvas.width=canvas.height=1
     const text=[...new Set(texts.map(x=>x.trim()).filter(Boolean))].join('\n')
-    pages.push({title:s.title||('第 '+(i+1)+' 页'),text,image,links,notes:options.notes===true?s.notes:undefined})
+    const webviews=options.interactive===true?webItems(scene):[]
+    pages.push({title:s.title||('第 '+(i+1)+' 页'),text,image,links,notes:options.notes===true?s.notes:undefined,
+      ...(s.advanceOnClick===false?{advanceOnClick:false}:{}),
+      ...(webviews.length?{webviews}:{})})
     options.progress?.(i+1,p.slides.length)
   }
   return {title:p.name,pages}
@@ -40,6 +43,11 @@ async function exportViewer(input=project,options={}){
   for(const p of Array.isArray(input)?input:[input])items.push(await viewerData(p,options))
   if(!items.length)throw Error('请提供至少一份演示')
   const json=JSON.stringify(items).replaceAll('<','\\u003c')
-  const html=viewerTemplate.replace('__DECKS__',()=>json)
+  const online=items.some(book=>book.pages.some(page=>page.webviews?.some(w=>w.url)))
+  const template=online?viewerTemplate.replace("base-uri 'none'","frame-src https:; base-uri 'none'"):viewerTemplate
+  const html=template.replace('/*__WEB_RUNTIME__*/',()=>options.interactive===true?webRuntimeSource:'').replace('__DECKS__',()=>json)
   return new Blob([html],{type:'text/html;charset=utf-8'})
+}
+function exportInteractive(input=project,options={}){
+  return exportViewer(input,{...options,interactive:true})
 }

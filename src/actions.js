@@ -48,6 +48,8 @@ $('addSvg').onclick=()=>chooseFile('.svg',async f=>{
 $('glb').onclick=()=>uploadModel()
 $('modelDemo').onclick=safely(()=>addLayer({type:'model3d',x:380,y:60,w:520,h:600}))
 $('media').onclick=uploadMedia
+$('addWebview').onclick=()=>editWebview()
+$('addPendulum').onclick=()=>editWebview(null,{type:'webview',name:'单摆实验室',x:40,y:100,w:1200,h:520,html:pendulumSource})
 $('addFont').onclick=()=>chooseFile('.ttf,.otf,.woff,.woff2',async f=>{
   const data=await readURL(f)
   const info=fontDetails(fontBytes(data))
@@ -140,7 +142,7 @@ $('ai').onclick=()=>{
   $('json').focus();$('json').select()
 }
 $('close').onclick=()=>$('modal').close()
-$('prompt').onclick=safely(()=>copyText([webPrompt,creativePrompt,starterProject?promptText.replace(/可选 image .*?。/,''):promptText][$('mode').selectedIndex]))
+$('prompt').onclick=safely(()=>copyText([webPrompt,creativePrompt,starterProject?promptText.replace(/可选 image .*?。/,''):promptText,webviewPrompt][$('mode').selectedIndex]))
 $('open').onclick=()=>chooseFile('.json,.html',async f=>$('json').value=await f.text(),e=>$('err').textContent=e.message)
 async function copyReview(){return copyText(JSON.stringify(await reviewProject(),null,2))}
 $('feedback').onclick=async()=>{
@@ -176,6 +178,14 @@ for(const id of ['apply','append']){
     }catch(e){$('err').textContent=e.message}
   }
 }
+$('saveInteractive').onclick=safely(async()=>{
+  const button=$('saveInteractive'),name=project.name
+  button.disabled=true
+  try{
+    save(await exportInteractive(),name+'-交互.html')
+    notify('交互 HTML 已导出。点“启动交互”运行网页，普通图层和媒体保留静态画面。')
+  }finally{button.disabled=false}
+})
 $('saveViewer').onclick=safely(async()=>{
   const button=$('saveViewer'),name=project.name
   button.disabled=true
@@ -196,7 +206,44 @@ $('savePdf').onclick=safely(async()=>{
 })
 $('saveImage').onclick=safely(async()=>save(await (await fetch(await renderSlide(project,current,{width:2560}))).blob(),project.name+'-'+(current+1)+'.png'))
 $('overview').onclick=safely(async()=>save(await (await fetch(await renderOverview(project))).blob(),project.name+'-总览.png'))
-$('download').onclick=async()=>{
+$('webExport').onclick=()=>{
+  $('officeError').textContent=''
+  $('webOutput').showModal()
+}
+$('officeCatalog').onchange=()=>{
+  const type=$('officeCatalog').value
+  $('officeOrigin').hidden=type==='Registry'
+  $('officeShare').hidden=type!=='FileSystem'
+  $('officeHint').hidden=type!=='Registry'
+  $('officeLabel').textContent=type==='Registry'?'下载文稿和启动器 · 2 个文件':'下载文稿和部署文件'
+  $('officeError').textContent=''
+}
+$('closeWebOutput').onclick=()=>$('webOutput').close()
+$('interactiveOnly').onclick=()=>{$('webOutput').close();$('saveInteractive').click()}
+$('posterOnly').onclick=()=>{$('webOutput').close();downloadDeck()}
+$('saveOffice').onclick=()=>savePowerPointWeb(false)
+$('saveOfficeSlide').onclick=()=>savePowerPointWeb(true)
+async function savePowerPointWeb(onlySlide){
+  const storeType=$('officeCatalog').value
+  $('saveOffice').disabled=$('saveOfficeSlide').disabled=true
+  $('officeError').textContent=''
+  try{
+    const baseUrl=storeType==='Registry'?undefined:$('officeUrl').value.trim()
+    if(storeType!=='Registry'&&!baseUrl)throw Error('请填写播放器的 HTTPS 目录')
+    const office={baseUrl,storeType,store:$('officeStore').value.trim()}
+    const blob=await (onlySlide?exportDeck(project,{office}):exportOfficeBundle(project,office))
+    save(blob,project.name+(onlySlide?'-交互.pptx':'-PowerPoint.zip'))
+    $('webOutput').close()
+    notify(onlySlide?'已导出交互 PPTX。放映时请保持映页播放器可用。':storeType==='Registry'?
+      '请解压两个文件，先启动 Start-Windows.cmd，再在 PowerPoint 中点“启动交互”。':'请解压后按照使用说明部署内容加载项。')
+  }catch(e){$('officeError').textContent=e.message}
+  finally{$('saveOffice').disabled=$('saveOfficeSlide').disabled=false}
+}
+$('download').onclick=()=>{
+  if(project.slides.some((s,i)=>webItems(layout(s,i,project)).length))$('webExport').click()
+  else downloadDeck()
+}
+async function downloadDeck(){
   const name=project.name,button=$('download')
   button.disabled=exporting=true
   button.textContent='正在导出'

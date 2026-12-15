@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src data: blob:; worker-src blob:; connect-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src data: blob:; worker-src blob:; connect-src data: blob:; frame-src https:; base-uri 'none'; form-action 'none'">
 <title>映页 · 演示设计工作室</title>
 <link rel="stylesheet" href="studio.css">
 </head>
@@ -17,6 +17,7 @@
       <button id="appendFile" data-icon="plus">追加 JSON、HTML 或 PPTX</button>
       <button id="save" data-icon="save">保存工程 JSON</button>
       <button id="saveViewer" data-icon="play">导出离线阅览 HTML</button>
+      <button id="saveInteractive" data-icon="code">导出交互 HTML</button>
       <button id="savePdf" data-icon="save">导出 PDF · 带链接</button>
       <button id="overview" data-icon="grid">导出整套总览 PNG</button>
       <button id="webm" data-icon="play">导出动效预览 WebM</button>
@@ -37,6 +38,7 @@
       <div class="popup"><button id="exportOpts" aria-label="导出选项" data-menu="exportMenu" data-icon="down"></button>
         <div class="menu right" id="exportMenu" hidden><small>默认导出方式</small>
           <button data-export="balanced">智能平衡</button><button data-export="edit">编辑优先</button><button data-export="visual">视觉优先</button>
+          <hr><button id="webExport" data-icon="code">交互网页导出…</button>
           <hr><button id="report" data-icon="check">查看导出报告</button>
         </div>
       </div>
@@ -68,7 +70,9 @@
           <button id="modelDemo" data-icon="cube">耳机模型示例</button>
           <button id="media" data-icon="play">音频或视频</button>
           <button id="addFont" data-icon="text">添加本地字体</button>
-          <button id="addWeb" data-icon="code">插入网页页</button>
+          <button id="addWeb" data-icon="code">网页排版 · 转为图层</button>
+          <button id="addWebview" data-icon="code">交互网页 · 代码或网址</button>
+          <button id="addPendulum" data-icon="play">单摆实验示例</button>
         </div>
       </div>
     </div>
@@ -102,12 +106,62 @@
 </main>
 <dialog id="modal">
   <div class="dialogTitle"><h2>AI 设计</h2><button id="close" aria-label="关闭" data-icon="close"></button></div>
-  <div class="row prompt"><select id="mode" aria-label="提示词类型"><option>网页设计 · HTML / CSS</option><option>自由画布 · JSON</option><option>自动排版 · JSON</option></select>
+  <div class="row prompt"><select id="mode" aria-label="提示词类型"><option>网页设计 · HTML / CSS</option><option>自由画布 · JSON</option><option>自动排版 · JSON</option><option>交互网页 · JSON</option></select>
     <button id="prompt" class="accent" data-icon="copy">复制提示词</button></div>
   <p>把提示词和内容发给 AI，在下方粘贴 HTML 或 JSON。已有演示可以导出含预览与诊断的反馈包，粘贴 AI 返回的 patches 后选择“局部修改”。</p>
   <textarea id="json" spellcheck="false" aria-label="HTML 或工程 JSON"></textarea>
   <div id="err" role="alert"></div>
   <div class="row dialogFoot"><button id="open" class="ghost">载入文件</button><button id="feedback">导出反馈包</button><span class="grow"></span><button id="patch" class="accent">局部修改</button><button id="append" class="ghost">追加页面</button><button id="apply" class="primary">替换整套演示</button></div>
+</dialog>
+<dialog id="webOutput">
+  <div class="dialogTitle"><h2>导出交互网页</h2><button id="closeWebOutput" aria-label="关闭导出" data-icon="close"></button></div>
+  <h3>在 PowerPoint 里操作网页</h3>
+  <p>文稿保存本地代码或在线网址。映页内容加载项负责播放。在线网页还需要联网并得到网站的嵌入许可。</p>
+  <label>放映环境<select id="officeCatalog">
+    <option value="Registry">新电脑 · Windows 桌面版 PowerPoint</option>
+    <option value="EXCatalog">Microsoft 365 管理中心集中部署</option>
+    <option value="FileSystem">Windows 共享加载项目录</option>
+  </select></label>
+  <label id="officeOrigin" hidden>播放器的 HTTPS 目录<input id="officeUrl" type="url" placeholder="https://example.org/player/"></label>
+  <label id="officeShare" hidden>PowerPoint 已信任的共享目录<input id="officeStore" placeholder="\\server\share"></label>
+  <p id="officeHint">解压后双击 Start-Windows.cmd，按提示配置播放器，再放映 slides.pptx。需要联网并允许开发证书和加载项。缺少 Node.js 时可选择下载便携版。</p>
+  <div class="row dialogFoot">
+    <button id="saveOffice" class="primary" data-icon="download"><span id="officeLabel">下载文稿和启动器 · 2 个文件</span></button>
+    <button id="saveOfficeSlide" class="ghost">已有播放器 · 只下载交互 PPTX</button>
+  </div>
+  <hr>
+  <h3>其他格式</h3>
+  <p>交互 HTML 在浏览器中运行，在线网址仍需联网。普通 PPTX 只保留网页封面，其他对象仍按所选方式导出。</p>
+  <div class="row dialogFoot"><button id="interactiveOnly" class="accent">交互 HTML</button><button id="posterOnly" class="ghost">普通 PPTX · 网页仅封面</button></div>
+  <p id="officeError" class="warning" role="alert"></p>
+</dialog>
+<dialog id="webEditor">
+  <div class="dialogTitle"><h2>交互网页</h2><button id="closeWeb" aria-label="关闭网页编辑器" data-icon="close"></button></div>
+  <div class="row">
+    <select id="webMode" aria-label="网页来源"><option value="code">本地代码</option><option value="url">在线网址</option></select>
+    <input id="webName" aria-label="网页名称" placeholder="网页名称">
+    <button id="loadWeb" class="ghost" data-icon="folder">打开 HTML</button>
+  </div>
+  <div class="webPanes">
+    <div id="webAddress" hidden>
+      <label for="webUrl">公开网页或官方嵌入地址</label>
+      <input type="url" id="webUrl" placeholder="https://example.org/" spellcheck="false" autocomplete="off">
+      <p>放映时点「载入网页」才会访问该网址。请使用公开的 HTTPS 地址，不要填写含有密码、访问令牌或私人信息的链接。</p>
+      <p>只支持允许嵌入的网页。部分网站会拒绝连接或限制登录。可使用网站提供的嵌入地址，并选择本地图片作为封面。</p>
+    </div>
+    <div id="webCode">
+      <div class="row"><button data-web-tab="html">HTML</button><button data-web-tab="css">CSS</button><button data-web-tab="javascript">JavaScript</button></div>
+      <textarea id="webHtml" class="code" spellcheck="false" aria-label="网页 HTML"></textarea>
+      <textarea id="webCss" class="code" spellcheck="false" aria-label="网页 CSS" hidden></textarea>
+      <textarea id="webJavascript" class="code" spellcheck="false" aria-label="网页 JavaScript" hidden></textarea>
+    </div>
+    <div class="webResult">
+      <div class="row"><button id="webRun" class="accent" data-icon="play">运行预览</button><button id="webSnap" class="ghost" data-icon="image">截取封面</button></div>
+      <div id="webPreview"></div>
+      <div class="row"><img id="webPoster" alt="兼容版封面" hidden><span class="grow"></span><button id="loadWebPoster" class="ghost">选择封面图片</button><button id="clearWebPoster">清除</button></div>
+    </div>
+  </div>
+  <div class="row dialogFoot"><span id="webStatus" role="status" class="grow"></span><button id="applyWeb" class="primary">插入网页</button></div>
 </dialog>
 <dialog id="pose">
   <div class="dialogTitle"><h2>调整 3D 姿态</h2><button id="closePose" data-icon="close" aria-label="关闭模型"></button></div>
@@ -131,7 +185,7 @@
   <p id="movieStatus"></p>
   <div class="row"><button class="primary" id="renderWebm">导出 WebM</button><span id="recordStatus"></span></div>
 </dialog>
-<dialog id="presentation" aria-label="幻灯片放映"><canvas id="screen" width="1920" height="1080"></canvas><div class="playbar"><button id="showPrev" data-icon="prev" aria-label="上一步"></button><span id="counter"></span><button id="showNext" data-icon="next" aria-label="下一步"></button><button id="showMedia" title="播放或暂停当前媒体 (M)" hidden>播放媒体</button><button id="resetView" title="复位模型 (R)" hidden>复位 3D</button><select id="showLinks" aria-label="跳转到关联页" hidden></select><button id="exitShow" data-icon="close" aria-label="退出放映"></button></div></dialog>
+<dialog id="presentation" aria-label="幻灯片放映"><div id="showPage"><canvas id="screen" width="1920" height="1080"></canvas><div id="showWeb"></div></div><div class="playbar"><button id="showPrev" data-icon="prev" aria-label="上一步"></button><span id="counter"></span><button id="showNext" data-icon="next" aria-label="下一步"></button><button id="showMedia" title="播放或暂停当前媒体 (M)" hidden>播放媒体</button><button id="resetView" title="复位模型 (R)" hidden>复位 3D</button><button id="stopWeb" hidden>停止交互</button><select id="showLinks" aria-label="跳转到关联页" hidden></select><button id="exitShow" data-icon="close" aria-label="退出放映"></button></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="node_modules/pptxgenjs/dist/pptxgen.bundle.js"></script>
 <script src="assets.js"></script>
@@ -139,6 +193,8 @@
 <script src="svgpath.js"></script>
 <script src="launch.js"></script>
 <script src="scene.js"></script>
+<script src="web-runtime.js"></script>
+<script src="webview.js"></script>
 <script src="poses.js"></script>
 <script src="vector.js"></script>
 <script src="picture.js"></script>
@@ -151,6 +207,7 @@
 <script src="motion.js"></script>
 <script src="fonts.js"></script>
 <script src="native.js"></script>
+<script src="office.js"></script>
 <script src="examples.js"></script>
 <script src="studio.js"></script>
 <script src="import.js"></script>
@@ -163,6 +220,7 @@
 <script src="qa.js"></script>
 <script src="ui.js"></script>
 <script src="editor.js"></script>
+<script src="web-editor.js"></script>
 <script src="controls.js"></script>
 <script src="actions.js"></script>
 <script src="play.js"></script>

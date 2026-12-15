@@ -123,7 +123,7 @@ function readMotionPath(path){
 // Morph uses named matches and a standard fade for older readers.
 function transitionXML(s){
   const t=s.transition
-  const advance=s.advance!=null?' advTm="'+Math.round(s.advance)+'"':''
+  const advance=(s.advanceOnClick===false?' advClick="0"':'')+(s.advance!=null?' advTm="'+Math.round(s.advance)+'"':'')
   if(!t||t==='none') return advance?'<p:transition'+advance+'/>':''
   const duration=Math.round(s.duration??700)
   const speed=duration<500?'fast':duration>950?'slow':'med'

@@ -322,6 +322,10 @@ function trialsFromReport(p,index,report,{limit=Math.min(12,Math.max(3,report.ti
   if(!candidates.length)throw Error('本页没有需要对照的可编辑艺术字')
   const original=p.slides[index],s=asCanvas(original,index,p),used=new Set()
   walk(s.layers,l=>{
+    if(l.type==='webview'){
+      l.src=l.poster||webCover(l);l.type='image';l.fit='fill'
+      for(const prop of ['html','css','javascript','url','poster'])delete l[prop]
+    }
     if(l.type==='media'||l.type==='model3d'){
       const model=l.type==='model3d'
       l.src=model?modelInfo(l).poster:l.poster
@@ -432,7 +436,7 @@ async function feedbackBundle(input=project){
     // A readable edit manifest, with no copies of original media or fonts.
     for(const object of page.elements){
       const l=byId(scene.layers,object.id)
-      const {src,resolved,pictureFill,model,poster,children,commands,cut,pathParts,textRows,math,...properties}=l
+      const {src,resolved,pictureFill,model,poster,children,commands,cut,pathParts,textRows,math,html,css,javascript,...properties}=l
       if(pictureFill) properties.pictureFill=pictureFill.startsWith('data:')?'（内嵌图片）':pictureFill
       object.properties=properties
     }
@@ -454,7 +458,7 @@ function parseProject(value){
 }
 window.Yingye=Object.freeze({
   version:3,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
-  preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,
+  preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,exportInteractive,exportOfficeBundle,
   inspectLayout,renderSlide,renderOverview,motionPlan:motionSummary,createTimeline,renderFrame,exportMovie,detectOverlap,detectOverflow,checkContrast,
   compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
   toCanvas:(p,index)=>asCanvas(p.slides[index],index,p)

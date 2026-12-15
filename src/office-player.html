@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>映页 · 交互网页</title>
+<style>
+*{box-sizing:border-box}
+html,body,#host{height:100%;margin:0;overflow:hidden}
+body{font:15px/1.5 system-ui,sans-serif;background:#112337;color:white}
+#host{position:relative;display:grid;place-items:center;background-size:contain;background-position:center;background-repeat:no-repeat}
+main{text-align:center;padding:16px}
+h1{font-size:20px}
+label{display:inline-block;padding:7px 18px;background:white;color:#153042;cursor:pointer;border-radius:8px}
+input{display:none}
+</style>
+<script src="https://officeapis.public.onecdn.static.microsoft/1/office.js"></script>
+<script src="runtime.js"></script>
+</head>
+<body>
+<div id="host"><main>
+  <h1>映页 · 交互网页</h1>
+  <p id="status">正在读取幻灯片中的网页…</p>
+  <label>导入备用网页数据（可选）<input type="file" accept=".json" id="open"></label>
+</main></div>
+<script>
+'use strict'
+const host=document.getElementById('host'),statusLine=document.getElementById('status')
+const key='yingye.webview.v1'
+let settings
+function parse(value){
+  const item=typeof value==='string'?JSON.parse(value):value
+  if(!item||![item.w,item.h].every(n=>Number.isFinite(n)&&n>0&&n<=8192))throw Error('网页数据无效。请重新导出交互 PPTX 或选择单个网页的备用 JSON。')
+  return {name:String(item.name||'交互网页'),...webRuntime.readSource(item),w:item.w,h:item.h}
+}
+function openItem(item){
+  const stage=webRuntime.mount(host,item.w,item.h)
+  stage.update([item])
+}
+function note(message){statusLine.textContent=message}
+document.getElementById('open').onchange=async event=>{
+  const file=event.target.files[0]
+  if(!file)return
+  try{
+    const item=parse(await file.text())
+    if(!settings){openItem(item);return}
+    settings.set(key,item)
+    settings.saveAsync(result=>{
+      if(result.status===Office.AsyncResultStatus.Succeeded)openItem(item)
+      else note('无法保存到当前文稿。请在编辑模式下重试。')
+    })
+  }catch(e){note(e.message)}
+}
+const timer=setTimeout(()=>note('请检查 Office.js 网络连接，再重新打开交互 PPTX。'),8000)
+if(window.Office)Office.onReady(info=>{
+  clearTimeout(timer)
+  if(!info.host){note('请在 PowerPoint 中打开，或选择网页数据进行预览。');return}
+  try{
+    settings=Office.context.document.settings
+    const data=settings.get(key)
+    if(data)openItem(parse(data))
+    else note('此对象没有网页数据。请打开映页导出的交互 PPTX，或导入部署包里的备用 JSON。')
+  }catch(e){note(e.message)}
+})
+</script>
+</body>
+</html>

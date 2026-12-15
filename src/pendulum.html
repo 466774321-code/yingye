@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单摆实验室</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;height:100dvh;background:#f5f4ef;color:#122837;overflow:hidden;font:18px/1.35 Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+#lab{position:absolute;width:1200px;height:520px;display:grid;grid-template-columns:750px 450px;transform-origin:center}
+#plot{width:750px;height:520px;touch-action:none;display:block;background:#0c2130}
+#panel{padding:12px 0 0 42px;display:flex;flex-direction:column;justify-content:space-between}
+#period{display:block;color:#102d43;font:bold 78px/.98 Arial,sans-serif;letter-spacing:-4px;vertical-align:bottom;margin:8px 0}
+#period small{font:400 32px Arial;letter-spacing:0;color:#3e5966}
+#stats{padding-bottom:21px;border-bottom:1px solid #b6c4c6}
+h2{margin:0;font-size:18px;line-height:1.4;font-weight:600;letter-spacing:.02em}
+.line{display:flex;justify-content:space-between;align-items:center}
+#compare{display:grid;grid-template-columns:1fr 1fr;column-gap:18px}
+#compare>div{display:flex;justify-content:space-between;align-items:center}
+#compare span{font-size:16px;color:#526875}
+#compare b{font:bold 18px Arial;color:#173747}
+#clock{font:16px 'Courier New',monospace;color:#4c626b;font-weight:bold}
+#clock:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#078275;margin:0 9px 1px 0}
+#clock.paused:before{background:#a9b0b4}
+label{font-size:18px;font-weight:600}
+label i{font:italic 19px Georgia,serif;color:#556774;margin-left:7px}
+output{font:bold 21px Arial;color:#163446}
+output small{font:17px Arial;color:#4f606b}
+input{appearance:none;background:transparent;margin:8px 0 0;width:100%;height:24px;display:block;cursor:pointer;--a:40%;--track:linear-gradient(to right,#0b6d71 var(--a),#ced8d8 var(--a))}
+input::-webkit-slider-runnable-track{background:var(--track);border-radius:3px;height:5px}
+input::-moz-range-track{background:var(--track);border-radius:3px;height:5px}
+input::-webkit-slider-thumb{appearance:none;width:20px;height:20px;margin-top:-7.5px;border:3px solid #f5f4ef;border-radius:50%;background:#0b6266;box-shadow:0 0 0 1.5px #0b6266}
+input::-moz-range-thumb{width:15px;height:15px;border:3px solid #f5f4ef;border-radius:50%;background:#0b6266;box-shadow:0 0 0 1.5px #0b6266}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;color:inherit;border:1px solid #b2c0c1;border-radius:7px;height:50px;font:600 17px system-ui,sans-serif;background:none;cursor:pointer}
+button:hover{background:#e4ebe8}
+button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible{outline:3px solid #c27039;outline-offset:4px}
+.buttons{display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:12px;margin:0 0 5px}
+.buttons svg{height:20px;width:20px}
+#toggle{color:white;background:#102e43;border-color:#102e43}
+#toggle:hover{background:#164663}
+#toggle svg:nth-child(2),#toggle[aria-pressed=false] svg:first-child{display:none}
+#toggle[aria-pressed=false] svg:nth-child(2){display:block}
+#slow[aria-pressed=true]{color:white;background:#0b6d71}
+#worlds{display:flex;gap:6px;margin-left:14px}
+#worlds button{padding:0 11px;height:28px;border-radius:14px;font-size:14px;font-weight:500}
+#worlds [aria-pressed=true]{border-color:#0b6d71;background:#dcece6;color:#005651;font-weight:650}
+</style>
+</head>
+<body>
+<main id="lab" data-case="0">
+  <canvas id="plot" width="1500" height="1040" aria-label="单摆运动与摆角时间图。可拖动摆球，松手释放。也能用右侧释放角滑块设置振幅。"></canvas>
+  <section id="panel" aria-label="实验控制台">
+    <div id="stats">
+      <div class="line"><h2>理论周期</h2><span id="clock"></span></div>
+      <output id="period" aria-live="polite"></output>
+      <div id="compare"><div><span>模拟测得</span><b id="measured"></b></div><div><span>小角近似</span><b id="small"></b></div></div>
+    </div>
+    <div><div class="line"><label for="length">摆长<i>L</i></label><output id="lVal" for="length"></output></div>
+    <input id="length" type="range" min=".25" max="1.5" step=".01"></div>
+    <div><div class="line"><label for="gravity">重力加速度<i>g</i></label>
+    <div id="worlds"><button data-g="9.81">地球</button><button data-g="1.62">月球</button></div>
+    <output id="gVal" for="gravity"></output></div>
+    <input id="gravity" type="range" min="1" max="15" step=".01"></div>
+    <div><div class="line"><label for="angle">释放角<i>θ₀</i></label><output id="aVal" for="angle"></output></div>
+    <input id="angle" type="range" min="1" max="80" step="1"></div>
+    <div class="buttons">
+      <button id="toggle" aria-pressed="true">
+        <svg viewBox="0 0 20 20" fill="currentColor"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg>
+        <svg viewBox="0 0 20 20" fill="currentColor"><path d="M4 2l13 8-13 8z"/></svg>
+        <span>暂停</span>
+      </button>
+      <button id="slow" aria-pressed="false">慢放 ¼×</button>
+      <button id="reset"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v5h5M3 8a7.2 7.2 0 1 1 .4 5"/></svg>复位</button>
+    </div>
+  </section>
+</main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const lab=$('lab'),plot=$('plot'),c=plot.getContext('2d')
+c.scale(2,2)
+function resize(){lab.style.transform='scale('+Math.min(innerWidth/1200,innerHeight/520)+')'}
+addEventListener('resize',resize);resize()
+const presets=[[1,9.81,30],[.25,9.81,30],[1,1.62,30],[1,9.81,75]]
+const deg=Math.PI/180,dt=1/240
+let L,g,angle0,period,t,theta,omega,running=true,slow=false,drag=false,hand=1
+let past,carry=0,lastPeak,curve=[],bob={x:0,y:0}
+const sliders=[$('length'),$('gravity'),$('angle')]
+// RK4 integration of theta'' = -(g/L) sin(theta). No damping or drive.
+function step(a,v,h){
+  const f=x=>-g/L*Math.sin(x)
+  const j=f(a),v2=v+j*h/2,k=f(a+v*h/2),v3=v+k*h/2,m=f(a+v2*h/2),v4=v+m*h,n=f(a+v3*h)
+  return [a+h*(v+2*v2+2*v3+v4)/6,v+h*(j+2*k+2*m+n)/6]
+}
+function advance(){
+  const prev=omega
+  ;[theta,omega]=step(theta,omega,dt)
+  if(prev*hand>0&&omega*hand<=0){
+    const peak=t+dt*prev/(prev-omega)
+    $('measured').textContent=(peak-lastPeak).toFixed(3)+' s'
+    lastPeak=peak
+  }
+  t+=dt
+}
+function showControls(){
+  $('toggle').setAttribute('aria-pressed',String(running))
+  $('toggle').querySelector('span').textContent=running?'暂停':'继续'
+  $('slow').setAttribute('aria-pressed',String(slow))
+  $('clock').classList.toggle('paused',!running)
+}
+function restart(){
+  L=Number(sliders[0].value);g=Number(sliders[1].value)
+  angle0=hand*Number(sliders[2].value)*deg
+  t=omega=lastPeak=carry=0;theta=angle0;past=performance.now()
+  // Complete elliptic integral via the arithmetic-geometric mean.
+  let a=1,b=Math.cos(angle0/2)
+  for(let i=0;i<8;i++)[a,b]=[(a+b)/2,Math.sqrt(a*b)]
+  const small=2*Math.PI*Math.sqrt(L/g)
+  period=small/a
+  $('period').innerHTML=period.toFixed(3)+' <small>s</small>'
+  $('small').textContent=small.toFixed(3)+' s'
+  $('measured').textContent='— s'
+  $('lVal').innerHTML=L.toFixed(2)+' <small>m</small>'
+  $('gVal').innerHTML=g.toFixed(2)+' <small>m/s²</small>'
+  $('aVal').textContent=sliders[2].value+'°'
+  for(const button of document.querySelectorAll('[data-g]'))button.setAttribute('aria-pressed',String(g===Number(button.dataset.g)))
+  for(const s of sliders)s.style.setProperty('--a',100*(+s.value-s.min)/(s.max-s.min)+'%')
+  curve=[]
+  let u=theta,v=0
+  for(let j=0;j<=720;j++){
+    curve.push(u)
+    ;[u,v]=step(u,v,period/720)
+  }
+  showControls()
+  paint()
+}
+function reset(){
+  const values=presets[+lab.dataset.case]
+  sliders.forEach((s,i)=>s.value=values[i])
+  slow=drag=false;hand=1;running=true
+  restart()
+}
+for(const s of sliders)s.oninput=restart
+for(const button of document.querySelectorAll('[data-g]'))button.onclick=()=>{sliders[1].value=button.dataset.g;restart()}
+$('reset').onclick=reset
+$('slow').onclick=()=>{slow=!slow;showControls()}
+$('toggle').onclick=()=>{running=!running;past=performance.now();showControls()}
+const ox=375,oy=44
+function at(radius,angle){return {x:ox+radius*Math.sin(angle),y:oy+radius*Math.cos(angle)}}
+function circle(x,y,r,fill){
+  c.fillStyle=fill;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill()
+}
+function line(a,b,stroke,width=1){
+  c.strokeStyle=stroke;c.lineWidth=width;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()
+}
+function text(value,x,y,font,color,align='left'){
+  c.font=font;c.fillStyle=color;c.textAlign=align;c.textBaseline='middle';c.fillText(value,x,y)
+}
+function arc(r,a,b,color,width=1){
+  c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.arc(ox,oy,r,Math.PI/2-b,Math.PI/2-a);c.stroke()
+}
+function scenery(){
+  const sky=c.createRadialGradient(375,213,0,375,180,488)
+  sky.addColorStop(0,'#173E53');sky.addColorStop(1,'#091D2F')
+  c.fillStyle=sky;c.fillRect(0,0,750,520)
+  for(let y=21;y<390;y+=22)for(let x=23;x<750;x+=22)circle(x,y,.72,'#c3eafa31')
+  for(let i=1;i<=5;i++)arc(i*61,-80*deg,80*deg,'#87c5da25')
+  c.setLineDash([4,5])
+  for(const a of [0,-30,30,-60,60])line(at(14,a*deg),at(305,a*deg),a?'#6db5cf4d':'#9ed7ebaa')
+  c.setLineDash([])
+  arc(305,-80*deg,80*deg,'#6da3b5',1.5)
+  for(let i=-80;i<=80;i+=2){
+    const q=i*deg,a=i%10===0
+    line(at(305,q),at(a?316:310,q),a?'#93bfd4':'#6997ad',a?1.7:1)
+    if(i%20===0){
+      const {x,y}=at(339,q)
+      text((i>0?'+':'')+i+'°',x,y,'14px Arial','#9ac1d3','center')
+    }
+  }
+  const rail=c.createLinearGradient(0,19,0,45)
+  rail.addColorStop(0,'#426273');rail.addColorStop(.6,'#243e54');rail.addColorStop(1,'#62849a')
+  c.fillStyle=rail;c.beginPath();c.roundRect(318,23,114,15,4);c.fill()
+  line({x:322,y:23},{x:428,y:23},'#98bbcd')
+  for(const x of [328,422])circle(x,30,2.5,'#0a1c29')
+  text('拖动摆球，松手释放',724,33,'16px sans-serif','#c9e0e9','right')
+  text('摆角',25,32,'16px sans-serif','#aacbd7')
+  text('θ',68,32,'italic 21px Georgia','#89b0c5')
+  c.fillStyle='#071a2994';c.fillRect(0,402,750,118)
+  line({x:0,y:402},{x:750,y:402},'#8ebcce4a')
+  for(let x=95;x<=720;x+=104){
+    line({x,y:428},{x,y:491},'#49788549')
+  }
+  text('θ / °',18,451,'italic 17px Georgia','#bde5ee')
+  text('t / s',21,495,'italic 16px Georgia','#abd1dd')
+  line({x:95,y:451},{x:719,y:451},'#709cad78')
+}
+const background=document.createElement('canvas')
+background.width=1500;background.height=1040
+scenery()
+background.getContext('2d').drawImage(plot,0,0)
+function pendulum(){
+  const r=190*L,s=Math.abs(angle0)
+  const pos=at(r,theta)
+  bob=pos
+  c.setLineDash([4,4])
+  arc(r,-s,s,'#ff995699',2)
+  c.setLineDash([])
+  for(const sign of [-1,1]){
+    const ghost=at(r,sign*s)
+    circle(ghost.x,ghost.y,5,'#ffba79ad')
+  }
+  if(t>0)for(let i=25;i>=1;i--){
+    const u=t-i*.009
+    if(u<0)continue
+    const a=curve[Math.round((u%period)/period*720)],p=at(r,a)
+    circle(p.x,p.y,16-i*.34,'rgba(248,126,62,'+(.1-i*.0034)+')')
+  }
+  if(Math.abs(theta)>.005){
+    const start=Math.min(0,theta),end=Math.max(0,theta),d=Math.min(72,r*.58)
+    c.fillStyle='#65edce38'
+    c.beginPath();c.moveTo(ox,oy);c.arc(ox,oy,d,Math.PI/2-end,Math.PI/2-start);c.closePath();c.fill()
+    arc(d,start,end,'#6bd7c2',2)
+  }
+  line({x:ox,y:oy},pos,'#071622',5)
+  line({x:ox,y:oy},pos,'#bfdae4',2.5)
+  line({x:ox-1,y:oy},{x:pos.x-1,y:pos.y},'#fff',.7)
+  const pivot=c.createRadialGradient(371,39,1,375,44,14)
+  pivot.addColorStop(0,'#fff');pivot.addColorStop(.68,'#81a8bd');pivot.addColorStop(.85,'#305669');pivot.addColorStop(1,'#98b9c3')
+  circle(ox,oy,13,pivot);circle(ox,oy,5,'#0e2b3d');circle(ox-1,oy-1,2,'#96a8b2')
+  const ball=c.createRadialGradient(pos.x-8,pos.y-10,1,pos.x,pos.y,23)
+  for(const [v,color] of [[0,'#fff4c4'],[.19,'#ffd091'],[.42,'#ff9650'],[.66,'#f7682b'],[.9,'#ac3412'],[1,'#ff9650']])ball.addColorStop(v,color)
+  c.save();c.shadowColor='#02080fad';c.shadowBlur=21;c.shadowOffsetY=12
+  circle(pos.x,pos.y,22,ball);c.restore()
+  if(drag){
+    c.strokeStyle='#fff';c.lineWidth=1.4;c.beginPath();c.arc(pos.x,pos.y,29,0,2*Math.PI);c.stroke()
+  }
+  const value=(theta>0?'+':'')+(theta/deg).toFixed(1)+'°'
+  text(value,95,33,'bold 25px Arial','#ffaf78')
+}
+function graph(){
+  // A six-second window of the integrated curve. The lighter segment is
+  // elapsed simulation time. The fine line is the prediction ahead.
+  const left=Math.floor(t/6)*6
+  const aMax=Math.abs(angle0),scale=31/aMax
+  const X=u=>95+u*104,Y=a=>451-a*scale
+  const till=t-left
+  for(let i=0;i<7;i++)text(String(left+i),X(i),495,'14px Arial','#a0bfcd','center')
+  text('+'+sliders[2].value,80,420,'14px Arial','#8db4c4','right')
+  text('−'+sliders[2].value,80,482,'14px Arial','#8db4c4','right')
+  for(const [end,color,width] of [[6,'#78a8b8',1.6],[till,'#68ead5',2.8]]){
+    c.strokeStyle=color;c.lineWidth=width;c.beginPath()
+    for(let i=0;i<=Math.ceil(end*100);i++){
+      const u=Math.min(end,i/100)
+      const j=((left+u)%period)/period*720,n=Math.min(719,Math.floor(j)),f=j-n
+      const a=curve[n]+(curve[n+1]-curve[n])*f
+      c.lineTo(X(u),Y(a))
+    }
+    c.stroke()
+  }
+  circle(X(till),Y(theta),6,'#0c3344');circle(X(till),Y(theta),4.5,'#6ffff0')
+}
+function paint(){
+  c.drawImage(background,0,0,750,520)
+  pendulum();graph()
+  $('clock').textContent=t.toFixed(2).padStart(5,'0')+' s'
+}
+function coords(e){
+  const b=plot.getBoundingClientRect()
+  return {x:(e.clientX-b.left)/b.width*750,y:(e.clientY-b.top)/b.height*520}
+}
+function near(p){return Math.hypot(p.x-bob.x,p.y-bob.y)<39}
+plot.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary||!near(coords(e)))return
+  e.preventDefault();plot.setPointerCapture(e.pointerId)
+  drag=true;running=false;plot.style.cursor='grabbing'
+  showControls();paint()
+}
+plot.onpointermove=e=>{
+  if(!e.isPrimary)return
+  const point=coords(e)
+  if(!drag){plot.style.cursor=near(point)?'grab':'default';return}
+  const angle=Math.atan2(point.x-ox,point.y-oy)/deg
+  hand=angle<0?-1:1
+  sliders[2].value=Math.min(80,Math.max(1,Math.round(Math.abs(angle))))
+  restart()
+}
+plot.onlostpointercapture=()=>{
+  if(!drag)return
+  drag=false;running=true
+  plot.style.cursor='default'
+  restart()
+}
+function tick(stamp){
+  const delta=Math.min(.12,Math.max(0,(stamp-past)/1000))
+  past=stamp
+  if(running&&!drag&&!document.hidden){
+    carry+=delta*(slow ? .25 : 1)
+    while(carry>=dt){advance();carry-=dt}
+    paint()
+  }
+  requestAnimationFrame(tick)
+}
+reset()
+requestAnimationFrame(tick)
+</script>
+</body>
+</html>

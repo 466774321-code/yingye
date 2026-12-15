@@ -43,6 +43,12 @@ const modelXML=read('assets/model.xml')
 const assets=Object.entries({photos,credits,headphones,modelXML,starterProject}).map(([key,value])=>'const '+key+'='+JSON.stringify(value).replaceAll('<','\\u003c')).join('\n')
 const bundle=(file,name)=>esbuild.buildSync({entryPoints:[file],absWorkingDir:__dirname,bundle:true,minify:true,write:false,globalName:name,legalComments:'inline'}).outputFiles[0].text
 const embedded={'viewer-template.js':'const viewerTemplate='+JSON.stringify(readSource('viewer.html')).replaceAll('<','\\u003c'),'assets.js':assets,'model-view.js':bundle('src/model-view.js','modelTools'),'svgpath.js':bundle('svgpath','SvgPath')}
+embedded['web-runtime.js']=readSource('web-runtime.js')+'\nconst webRuntimeSource=sourceLink.toString()+"\\n"+'+JSON.stringify(readSource('web-runtime.js')).replaceAll('<','\\u003c')
+embedded['web-editor.js']='const pendulumSource='+JSON.stringify(readSource('pendulum.html')).replaceAll('<','\\u003c')+'\n'+readSource('web-editor.js')
+embedded['office.js']=readSource('office.js')+'\nconst officePlayer='+JSON.stringify(readSource('office-player.html')).replaceAll('<','\\u003c')+
+  '\nconst officeLauncher='+JSON.stringify(read('scripts/office-launch.cmd')).replaceAll('<','\\u003c')+
+  '\nconst officeServer='+JSON.stringify(read('scripts/office-server.cjs')).replaceAll('<','\\u003c')+
+  '\nconst officeStart='+JSON.stringify(read('scripts/office-start.cjs')).replaceAll('<','\\u003c')
 if(custom) embedded['launch.js']='const launch=null'
 const html=readSource('studio.html').replace('<link rel="stylesheet" href="studio.css">',()=>'<style>\n'+readSource('studio.css')+'\n</style>')
 .replace(/<script src="([^"]+)"><\/script>/g,(_,file)=>{

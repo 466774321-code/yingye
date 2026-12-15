@@ -118,6 +118,7 @@ function animateShow(prev){
     const layers=cueLayers(page.layers,cues,step,Math.max(0,elapsed-dur))
     state.frameLayers=layers
     state.transitioning=elapsed<dur
+    if(state.web&&!state.transitioning)state.web.update(webItems({layers}))
     if(state.hasMedia){
       if(!state.transitioning&&state.step===0){
         for(const clip of state.media){
@@ -136,7 +137,7 @@ function animateShow(prev){
     if(elapsed<dur) blendPages(screenCanvas.getContext('2d'),state,prev,layers,elapsed/dur,transition)
     else paintPage(screenCanvas,{...page,layers},images)
     if(elapsed<dur+total) playFrame=requestAnimationFrame(tick)
-    else if(slide.advance!=null&&!state.holdForModel&&state.step===state.steps) advanceTimer=setTimeout(()=>{
+    else if(slide.advance!=null&&!state.holdForModel&&!state.holdForWeb&&state.step===state.steps) advanceTimer=setTimeout(()=>{
       if(state===showState&&viewer.open) playback(1)
     },slide.advance)
   }
@@ -185,6 +186,8 @@ function followSlide(id){
   if(index!==-1)present(index)
 }
 function stopPlayback(){
+  showState?.web?.dispose()
+  $('stopWeb').hidden=true
   const players=new Set(showState?.images.players.values())
   for(const t of showState?.media||[]) players.add(t.el)
   for(const player of players) releasePlayer(player)
@@ -276,11 +279,22 @@ async function present(index=0,back=false){
     $('resetView').hidden=true
     screenCanvas.style.touchAction=hasModel?'none':'auto'
     showState={images,media,page,index,...seq,step:back?seq.steps:0,hasMedia,hasModel,hasReferences,links,modelCache,turns,direction:directionOf(project.slides[index])}
+    if(nodes.some(n=>n.layer.type==='webview')){
+      showState.web=webRuntime.mount($('showWeb'),W,H,{onStart:()=>{
+        clearTimeout(advanceTimer)
+        showState.holdForWeb=true
+        $('stopWeb').hidden=false
+      }})
+    }
     $('counter').textContent=index+1+' / '+project.slides.length
     if(!viewer.open){
+      // The fullscreen root joins the top layer too. Show the modal last
+      // so the editor can never paint above a running slide.
+      if(!document.fullscreenElement&&document.documentElement.requestFullscreen)
+        await document.documentElement.requestFullscreen().catch(()=>{})
+      if(gen!==showGeneration)return
       viewer.showModal()
       viewer.focus()
-      if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{})
     }
     animateShow(back?null:prev)
   }catch(e){notify(e)}
@@ -316,6 +330,15 @@ viewer.onkeydown=e=>{
 }
 $('showNext').onclick=()=>playback(1)
 $('showMedia').onclick=playCurrentMedia
+$('stopWeb').onclick=()=>{
+  const state=showState
+  if(state?.web){
+    state.web.update([])
+    state.web.update(webItems({layers:state.frameLayers}))
+    $('stopWeb').hidden=true
+    viewer.focus()
+  }
+}
 function repaintModels(state){
   if(state===showState&&!state.transitioning){
     paintPage(screenCanvas,{...state.page,layers:state.frameLayers},state.images)
@@ -393,7 +416,7 @@ screenCanvas.onclick=e=>{
   if(layer?.href&&sourceLink(layer.href))window.open(layer.href,'_blank','noopener,noreferrer')
   else if(layer?.jump)followSlide(layer.jump)
   else if(layer?.type==='media')togglePlayback(layer)
-  else playback(1)
+  else if(showState&&(showState.step<showState.steps||project.slides[showState.index].advanceOnClick!==false))playback(1)
 }
 $('showPrev').onclick=()=>playback(-1)
 $('exitShow').onclick=()=>viewer.close()

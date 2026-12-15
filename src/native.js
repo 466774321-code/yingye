@@ -187,7 +187,7 @@ function assetWriter(zip,extensions,files){
     const file=files.get(data),key=type+file
     if(!rels.has(key)){
       const id='rIdY'+(rels.size+1)
-      rels.set(key,{id,xml:'<Relationship Id="'+id+'" Type="'+type+'" Target="../media/'+file+'"/>'})
+      rels.set(key,{id,file,xml:'<Relationship Id="'+id+'" Type="'+type+'" Target="../media/'+file+'"/>'})
     }
     return rels.get(key).id
   }
@@ -227,15 +227,16 @@ function assetWriter(zip,extensions,files){
     const relation=attach(modelInfo(l).data,'glb','model/gltf.binary','http://schemas.microsoft.com/office/2017/06/relationships/model3d')
     return nativeModel(pic,l,relation)
   }
-  return {picture,imageId,relations:()=>[...rels.values()].map(r=>r.xml).join('')}
+  return {picture,imageId,assets:()=>[...rels.values()],relations:()=>[...rels.values()].map(r=>r.xml).join('')}
 }
 // A local choice beats the deck policy. Do not drop interactive members
 // or an explicitly protected child by rasterizing the enclosing group.
 function preserveChildren(l){
   if(l.type!=='group')return false
-  return l.children.some(c=>c.jump||c.href||layerEffects(c).length||c.morph||c.type==='media'||c.type==='model3d'||c.exportAs==='native'||preserveChildren(c))
+  return l.children.some(c=>c.jump||c.href||layerEffects(c).length||c.morph||c.type==='media'||c.type==='model3d'||c.type==='webview'||c.exportAs==='native'||preserveChildren(c))
 }
 function exportPolicy(l,mode='balanced'){
+  if(l.type==='webview')return {kind:'raster',reason:'普通 PPTX 使用网页封面，交互请导出交互 HTML 或 PowerPoint 加载项包'}
   if(l.exportAs==='image')return {kind:'raster',reason:'已指定该对象转图'}
   if(l.exportAs==='native')mode='edit'
   const reasons=[]
@@ -255,7 +256,7 @@ function exportPolicy(l,mode='balanced'){
 function exportLayers(layers,images,mode){
   return layers.map(l=>{
     const policy=exportPolicy(l,mode)
-    if(policy.kind==='raster') return rasterTile(l,images,layers)
+    if(policy.kind==='raster'&&(l.type!=='webview'||l.matrix)) return rasterTile(l,images,layers)
     if(l.pathParts) return asPathTextGroup(l)
     if(canBakePath(l)) return bakePath(l)
     if(l.type==='group') return {...l,children:exportLayers(l.children,images,l.exportAs==='native'?'edit':mode)}
@@ -358,10 +359,11 @@ function objectIds(layers){
   walk(layers,l=>map.set(l.id,map.size+2))
   return map
 }
-async function finishNative(blob,p,pages){
+async function finishNative(blob,p,pages,office){
   const zip=await JSZip.loadAsync(blob)
   await normalizeParts(zip,p)
   const extensions=new Map(),files=new Map()
+  const webWriter=office&&webExtensionWriter(zip,office)
   for(const [i,page] of pages.entries()){
     const folder=page.master?'slideMasters':'slides'
     const stem=page.master?'slideMaster1':'slide'+(i+1)
@@ -370,6 +372,7 @@ async function finishNative(blob,p,pages){
     let xml=await zip.file(path).async('string')
     const rels=await zip.file(relPath).async('string')
     const writer=assetWriter(zip,extensions,files)
+    const webRelations=[]
     const {layers,ids,images}=page
     const charts=new Map()
     const original=xmlDoc(xml)
@@ -392,7 +395,15 @@ async function finishNative(blob,p,pages){
         return '<p:grpSp><p:nvGrpSpPr>'+nameXML(l,id)+'<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>'+
           transformXML(l,true)+effectsXML(l,a)+'</p:grpSpPr>'+l.children.map(child=>write(child,a)).join('')+'</p:grpSp>'
       }
-      if(imageFor(l)) return writer.picture(l,id,a,images)
+      if(imageFor(l)){
+        const picture=writer.picture(l,id,a,images)
+        if(webWriter&&l.type==='webview'){
+          const {markup,relation}=webWriter.shape(l,id,picture,writer.assets())
+          webRelations.push(relation)
+          return markup
+        }
+        return picture
+      }
       if(l.type==='chart'){
         const frame=charts.get('yy-chart-'+id)
         if(!frame) throw Error('未找到图表 '+l.id)
@@ -487,9 +498,10 @@ async function finishNative(blob,p,pages){
     const links=Array.from(targets,to=>'<Relationship Id="rIdJump'+to+'" Type="'+relNS+'/slide" Target="'+(page.master?'../slides/':'')+'slide'+to+'.xml"/>').join('')
     const references=Array.from(sources,([href,id])=>'<Relationship Id="'+id+'" Type="'+relNS+'/hyperlink" Target="'+xmlEscape(href)+'" TargetMode="External"/>').join('')
     zip.file(path,xml)
-    zip.file(relPath,rels.replace('</Relationships>',()=>writer.relations()+links+references+'</Relationships>'))
+    zip.file(relPath,rels.replace('</Relationships>',()=>writer.relations()+webRelations.join('')+links+references+'</Relationships>'))
   }
   let types=await zip.file('[Content_Types].xml').async('string')
+  if(webWriter)types=types.replace('</Types>',()=>webWriter.contentTypes()+'</Types>')
   for(const [ext,mime] of extensions) if(!types.includes('Extension="'+ext+'"')){
     types=types.replace('</Types>','<Default Extension="'+ext+'" ContentType="'+mime+'"/></Types>')
   }
@@ -498,6 +510,7 @@ async function finishNative(blob,p,pages){
 }
 async function exportDeck(input,options={}){
   const p=structuredClone(input)
+  const office=options.office?officeConfig(options.office):null
   if(options.mode) p.mode=options.mode
   await prepareFonts(p)
   ensureValid(p)
@@ -510,7 +523,7 @@ async function exportDeck(input,options={}){
     const template=layout({type:'canvas',layers:[]},0,p)
     if(template.issues.length) throw Error('母版 '+template.issues.join('，'))
     let flatten=false
-    walk(template.layers,l=>{if(layerEffects(l).length||l.type==='chart'||l.type==='media') flatten=true})
+    walk(template.layers,l=>{if(layerEffects(l).length||l.type==='chart'||l.type==='media'||l.type==='webview') flatten=true})
     if(!flatten){
       const images=await readyImages(template.layers)
       const layers=nativeUnits(exportLayers(template.layers,images,p.mode))
@@ -520,6 +533,9 @@ async function exportDeck(input,options={}){
   for(const [i,s] of p.slides.entries()){
     const page=layout(s,i,p),slide=deck.addSlide()
     const own=masterPage&&s.master!==false?page.layers.filter(l=>!l.master):page.layers
+    if(office)walk(own,(l,parent)=>{
+      if(l.type==='webview'&&(parent||l.matrix||l.rotate||l.flipH||l.flipV))throw Error('第 '+(i+1)+' 页「'+layerTitle(l)+'」请先移出组合并还原旋转、翻转或矩阵变换，再导出 PowerPoint 加载项包')
+    })
     const images=await readyImages(own)
     const layers=nativeUnits(exportLayers(own,images,p.mode))
     const ids=objectIds(layers)
@@ -536,7 +552,7 @@ async function exportDeck(input,options={}){
     if(options.progress) options.progress(i+1,p.slides.length)
   }
   if(masterPage) pages.push(masterPage)
-  return finishNative(await deck.write({outputType:'blob',compression:true}),p,pages)
+  return finishNative(await deck.write({outputType:'blob',compression:true}),p,pages,office)
 }
 // PptxGenJS 4.0.1 puts the notes master after the slide list, and emits a
 // third axis ID even for two-axis plots. Keep the fix local to these parts.

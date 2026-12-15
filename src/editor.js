@@ -365,6 +365,7 @@ function inlineText(e){
   const id=hitTest(stagePos(e),true),raw=layerRef(id)?.l
   if(!raw||raw.locked) return
   panel='design';choose(id)
+  if(raw.type==='webview')return editWebview(raw)
   if(raw.type!=='text'||raw.runs) return
   const {box,layer:l}=selectionItem(id),input=$('inlineEdit')
   const scale=$('stage').clientWidth/W

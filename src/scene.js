@@ -9,7 +9,7 @@ const isColor=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)
 const unit=v=>Number.isFinite(v)&&v>=0&&v<=1
 const positive=v=>Number.isFinite(v)&&v>0
 const validFont=f=>typeof f==='string'&&!!f.trim()&&f.length<=120&&!/["'\\;\n\r]/.test(f)
-const typeNames={text:'文字',rect:'矩形',ellipse:'椭圆',path:'路径',image:'图片',group:'组合',line:'连接线',model3d:'3D 模型',chart:'图表',table:'表格',formula:'公式',media:'音视频'}
+const typeNames={text:'文字',rect:'矩形',ellipse:'椭圆',path:'路径',image:'图片',group:'组合',line:'连接线',model3d:'3D 模型',chart:'图表',table:'表格',formula:'公式',media:'音视频',webview:'交互网页'}
 const transitions=['none','fade','push','wipe','morph']
 // Source links never participate in loading/layout. Only an explicit click
 // in presentation mode opens the destination. Keep the same rule on import.
@@ -350,6 +350,15 @@ function compileLayers(input,projectData={},dest={}){
       l.cut=pictureOutline(l)
       l.resolved=sourceOf(l.src,projectData)
     }
+    if(l.type==='webview'){
+      webSource(l)
+      if(l.jump!=null||l.href!=null)throw Error('网页区域用于交互，请把跳转或链接放在区域外的对象上')
+      if(l.poster!=null&&!validPhoto(l.poster,projectData))throw Error('网页封面需要项目图片或内嵌 PNG、JPEG、WebP')
+      if(l.w>8192||l.h>8192)throw Error('交互网页的宽高最多为 8192 像素')
+      if(!l.poster)warnings.push(layerTitle(l)+' 暂用默认封面，可在网页编辑器中'+(l.url?'选择本地图片':'截取预览'))
+      l.resolved=l.poster?sourceOf(l.poster,projectData):webCover(l)
+      l.fit='fill'
+    }
     if(l.type==='model3d'&&!l.model&&!headphones) throw Error('请嵌入本地 GLB 模型')
     if(l.type==='model3d'&&l.model){
       modelAngles(l.model.rotation)
@@ -437,6 +446,6 @@ function editable(l){
 function asCanvas(s,i=current,p=project){
   const l=layout(s,i,p)
   if(l.issues.length) throw Error(l.issues.join('\n'))
-  const {id,title,notes,transition,direction,duration,advance}=s
-  return {id,title,notes,transition,direction,duration,advance,master:false,type:'canvas',bg:l.bg,layers:l.layers.map(editable)}
+  const {id,title,notes,transition,direction,duration,advance,advanceOnClick}=s
+  return {id,title,notes,transition,direction,duration,advance,advanceOnClick,master:false,type:'canvas',bg:l.bg,layers:l.layers.map(editable)}
 }

@@ -92,7 +92,7 @@ function resolveDesign(layers,p,prefix='',stack=[]){
     const merged={...(Object.hasOwn(p.design?.styles||{},l.style)?p.design.styles[l.style]:{}),...l}
     if(prefix) for(const key of ['id','from','to']) if(merged[key]) merged[key]=prefix+merged[key]
     for(const [key,value] of Object.entries(merged)){
-      if(!['text','name','id','jump','href','src','pictureFill','d','formula'].includes(key)&&typeof value==='string'&&value.startsWith('$')&&Object.hasOwn(p.design?.tokens||{},value.slice(1))) merged[key]=p.design.tokens[value.slice(1)]
+      if(!['text','name','id','jump','href','src','pictureFill','d','formula','html','css','javascript','poster'].includes(key)&&typeof value==='string'&&value.startsWith('$')&&Object.hasOwn(p.design?.tokens||{},value.slice(1))) merged[key]=p.design.tokens[value.slice(1)]
     }
     return merged
   })
@@ -122,6 +122,7 @@ function inspect(p){
       ['body','image','notes'].some(k=>s[k]!=null&&typeof s[k]!=='string')) return [prefix+'字段格式有误']
     if(s.direction!=null&&!Object.hasOwn(directionNames,s.direction)||!transitions.includes(s.transition??'none')||!positive(s.duration??600)||(s.duration??600)<1||(s.duration??600)>3600000) return [prefix+'转场格式有误']
     if(s.advance!=null&&(!Number.isFinite(s.advance)||s.advance<0||s.advance>3600000)) return [prefix+'自动换页等待时间应为 0 至 3600000 毫秒']
+    if(s.advanceOnClick!==undefined&&typeof s.advanceOnClick!=='boolean')return [prefix+'单击换页设置应为布尔值']
     if(s.image&&!validPhoto(s.image,p)) return [prefix+'图片格式有误']
     if(s.data!=null&&typeOf(s,i)!=='chart') return [prefix+'含数据，请使用 chart']
     if(s.image&&typeOf(s,i)==='chart') return [prefix+'图表与配图请分别放置']
@@ -198,7 +199,7 @@ async function appendProject(base,extra){
   if(assets.size)next.assets=Object.fromEntries(assets)
   function remapLayer(layer){
     if(layer.jump)layer.jump=remap.get(layer.jump)??layer.jump
-    for(const k of ['src','pictureFill'])if(aliases.has(layer[k]))layer[k]=aliases.get(layer[k])
+    for(const k of ['src','pictureFill','poster'])if(aliases.has(layer[k]))layer[k]=aliases.get(layer[k])
     delete layer.style
   }
   function updateWeb(s){

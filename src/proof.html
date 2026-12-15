@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>映页 · 导出校样</title>
+<style>
+:root{--ink:#202232;--mute:#686b7e;--accent:#5847dd;--soft:#efedff;--line:#e4e5ed;--canvas:#f4f5fa;--good:#007957}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#cfd1df transparent}
+[hidden]{display:none!important}
+body{margin:0;color:var(--ink);background:white;font:14px/1.5 system-ui,"Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0}
+h1{font-size:22px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+h2{font-size:15px}
+p,small,.muted{color:var(--mute);font-size:12px}
+a{text-decoration:none;color:var(--accent)}
+a:hover{text-decoration:underline}
+button,a,input{font:inherit;cursor:pointer}
+button{background:none;border:0;border-radius:7px;color:inherit;padding:6px 11px}
+button:disabled{opacity:.36;cursor:default}
+button:hover:not(:disabled){color:var(--accent);background:var(--soft)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+header,.brand,.row,.buttons,.metrics,.tags{display:flex;align-items:center;gap:12px}
+header{padding:14px 24px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:650;font-size:18px;gap:9px}
+.brand span{font-weight:400;border-left:1px solid var(--line);padding-left:16px;margin-left:6px;font-size:15px}
+#name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+header .buttons{margin-left:auto;font-size:13px;gap:16px;flex-wrap:wrap}
+#download{padding:8px 15px;border-radius:8px;background:var(--accent);color:white;font-weight:600}
+#download:hover{background:#4935c5;text-decoration:none}
+.layout{display:grid;grid-template-columns:180px minmax(0,1fr) 292px;height:calc(100dvh - 65px)}
+nav,aside,main{overflow:auto;min-width:0}
+nav{padding:20px 15px;border-right:1px solid var(--line)}
+nav>p{margin:0 5px 12px}
+nav button{display:block;width:100%;padding:6px;margin-bottom:10px;font-size:12px;text-align:left}
+nav button[aria-current=true]{color:var(--accent);background:var(--soft)}
+nav button[aria-current=true] img{outline:2px solid var(--accent)}
+nav img{display:block;width:100%;object-fit:contain;aspect-ratio:16/9;outline:1px solid #dddfea;border-radius:4px}
+nav .row{gap:7px;margin-top:6px}
+nav .label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav i{height:7px;width:7px;border-radius:50%;background:var(--good)}
+main{padding:clamp(20px,2.8vw,50px);background:var(--canvas)}
+main>section{margin:auto;max-width:1440px}
+.row{justify-content:space-between}
+#pager{gap:4px}
+#pager button{font-size:19px;line-height:1.1}
+#counter{min-width:52px;text-align:center;font-size:13px}
+#modes{display:inline-flex;flex-wrap:wrap;gap:2px;margin:24px 0 14px;padding:4px;border:1px solid var(--line);border-radius:10px;background:white;font-size:13px}
+#modes button[aria-pressed=true]{background:var(--soft);color:var(--accent);font-weight:600}
+#stage{position:relative;aspect-ratio:16/9;isolation:isolate;background:#222331;box-shadow:0 8px 30px #27284218,0 1px 4px #1615380b;border-radius:5px;overflow:hidden}
+#stage img,#drag{position:absolute;width:100%;height:100%;inset:0;margin:0}
+#stage img{pointer-events:none}
+#left{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#drag{opacity:0;cursor:ew-resize;touch-action:pan-y}
+#stage:has(:focus-visible){outline:3px solid var(--accent);outline-offset:3px}
+#line{position:absolute;background:white;box-shadow:0 0 5px #0006;left:var(--split);top:0;bottom:0;width:2px;transform:translateX(-50%);pointer-events:none}
+#line b{display:grid;place-items:center;position:absolute;top:50%;transform:translate(-50%,-50%);width:36px;height:36px;border-radius:50%;background:white;font:22px/1 system-ui;box-shadow:0 2px 9px #0003}
+#outline{position:absolute;pointer-events:none;box-shadow:0 0 0 2px #ffdf6b,0 0 0 3px #222a,0 0 0 100vmax #0a0b1c55}
+.tags{justify-content:space-between;font-size:12px;color:var(--mute);margin:12px 0 25px}
+.tags b{color:var(--ink);font-weight:500}
+.metrics{border-top:1px solid #dbddea;align-items:flex-start;gap:22px;padding-top:19px;flex-wrap:wrap}
+.metrics>div{flex:1;min-width:125px}
+.metrics strong{display:block;font-size:22px;letter-spacing:-.4px;margin-bottom:3px}
+.good{color:var(--good)}
+#hint{margin:21px 0}
+aside{padding:24px 22px;border-left:1px solid var(--line)}
+aside section{border-top:1px solid var(--line);padding-top:19px;margin-top:21px}
+aside p{margin-top:8px;overflow-wrap:anywhere}
+aside .row{font-size:13px;margin-top:10px}
+aside button{display:block;text-align:left;width:100%;margin-top:6px;padding:7px 9px;font-size:13px;overflow-wrap:anywhere}
+aside button .row{margin:0}
+aside button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+aside small{display:block;margin-top:3px}
+.badge{padding:3px 7px;background:#e5f6ef;color:var(--good);font-size:12px;border-radius:5px;white-space:nowrap}
+@media(max-width:1060px){
+.layout{grid-template-columns:140px minmax(0,1fr);height:auto}
+nav{grid-row:span 2;max-height:calc(100dvh - 65px);position:sticky;top:0}
+aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px;border-left:none}
+aside section{border:none;margin:0;padding:0}
+}
+@media(max-width:720px){
+.layout{display:flex;flex-direction:column}
+header{padding:12px 15px;gap:9px}
+header .buttons{flex-basis:100%;gap:12px}
+#download{margin-left:auto}
+nav{position:static;display:flex;gap:4px;overflow-x:auto;border:0;padding:8px 10px}
+nav>p,#tip{display:none}
+nav button{width:111px;flex:none;margin:0}
+nav .row{margin:4px 0 0}
+main{padding:15px}
+h1{font-size:18px}
+#modes{margin:14px 0 10px}
+#modes button{font-size:12px;padding:6px 7px}
+.metrics{gap:10px}
+.metrics>div{min-width:88px}
+.metrics strong{font-size:17px}
+#hint{margin:12px 0 0}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#6052e9"/><path fill="#aea6ff" d="M6 10 20 6v17L6 26z"/><path fill="white" d="M12 12 26 8v15l-14 3z"/><path fill="#6052e9" d="m16 15 6-2v2l-6 2zm0 4 4-1.3v2L16 21z"/></svg>映页<span>导出校样</span></div>
+  <span id="name"></span>
+  <div class="buttons">
+    <a href="report.json" download>报告 JSON</a>
+    <a href="original.pptx" id="original" download>原始 PPTX</a>
+    <a href="verified.json" id="project" download>修正工程</a>
+    <a id="download" href="verified.pptx" download>修正 PPTX</a>
+  </div>
+</header>
+<div class="layout">
+  <nav aria-label="选择页面"><p id="total"></p></nav>
+  <main>
+    <section>
+      <div class="row">
+        <h1 id="title" aria-live="polite"></h1>
+        <div class="buttons" id="pager">
+          <button id="prev" aria-label="上一页">‹</button><span id="counter"></span><button id="next" aria-label="下一页">›</button>
+        </div>
+      </div>
+      <div id="modes" role="group" aria-label="画面对比">
+        <button id="compare">预览对照</button><button id="change">修正前后</button><button id="actual">实际画面</button><button id="diff">差异图</button>
+      </div>
+      <div id="stage">
+        <img id="right" alt=""><img id="left" alt="">
+        <div id="outline" hidden></div>
+        <div id="line"><b>↔</b></div>
+        <input id="drag" type="range" min="0" max="100" value="50" aria-label="拖动分割线对比画面">
+      </div>
+      <div class="tags"><b id="a"></b><span id="tip">拖动分割线对比画面</span><b id="b"></b></div>
+      <div class="metrics">
+        <div><p>本页平均误差</p><strong id="mae"></strong><p id="maeNote"></p></div>
+        <div><p>本页变化像素</p><strong id="ratio"></strong><p id="ratioNote"></p></div>
+        <div><p>本次新增转图</p><strong id="count"></strong><p id="decision"></p></div>
+      </div>
+      <p id="hint"></p>
+    </section>
+  </main>
+  <aside>
+    <div>
+      <h2>整稿结果</h2>
+      <div class="row"><span>平均误差</span><strong id="book"></strong></div>
+      <div class="row"><span>变化像素</span><strong id="area"></strong></div>
+      <div class="row"><span>可编辑文字</span><strong id="editable"></strong></div>
+      <div class="row"><a href="patches.json" download>下载修改指令</a><span class="badge" id="status"></span></div>
+      <p id="renderer"></p>
+    </div>
+    <section id="trial">
+      <h2>单层试验</h2>
+      <p>在同一页单独转图，比较整页平均误差。点击条目定位图层。</p>
+      <div id="results"></div>
+      <p id="reason"></p>
+    </section>
+    <section>
+      <h2>剩余差异</h2>
+      <p id="explain"></p>
+      <div id="objects"></div>
+    </section>
+  </aside>
+</div>
+<script>
+'use strict'
+const report=__REPORT_DATA__
+const $=id=>document.getElementById(id)
+const write=(id,v)=>$(id).textContent=v
+const {before,after,patches,textAfter,renderer}=report
+const pages=after.pages,count=pages.length
+const num=x=>x.toFixed(2),pct=x=>(x*100).toFixed(2)+'%'
+const overview=(key,fmt)=>patches.length?fmt(before[key])+' → '+fmt(after[key]):fmt(after[key])
+const initial=patches.length?patches.reduce((a,b)=>gain(a.index)>gain(b.index)?a:b).index:pages.reduce((a,b)=>a.mae>=b.mae?a:b).index
+let index,mode=patches.length?'change':'compare',selected
+function gain(i){return before.pages[i].mae-pages[i].mae}
+function make(parent,tag,v,klass){
+  const el=document.createElement(tag)
+  if(v!==undefined)el.textContent=v
+  if(klass)el.className=klass
+  parent.append(el)
+  return el
+}
+document.title=(report.name||'未命名')+' · 映页导出校样'
+write('name',report.name||'未命名')
+write('total','全部 '+count+' 页')
+write('book',overview('mae',num))
+write('area',overview('changedRatio',pct))
+write('editable',textAfter.editable+' / '+textAfter.total)
+write('renderer',renderer+' · 1280 × 720')
+write('status',patches.length?'采用 '+patches.length+' 处修改':'原稿保留')
+write('hint','平均误差取每个像素 RGB 三个通道的绝对差均值，范围 0 至 255。超过 '+report.threshold+' 的像素计为变化。指标以映页预览为参照。静态画面不包含放映过程，请单独检查动画与交互。')
+if(!patches.length){
+  $('change').hidden=$('original').hidden=$('project').hidden=true
+  $('download').href='original.pptx'
+  write('download','下载 PPTX')
+}
+const items=pages.map(({title,frames},i)=>{
+  const button=make(document.querySelector('nav'),'button')
+  const image=make(button,'img')
+  image.alt='';image.loading='lazy';image.src=frames.post
+  const row=make(button,'span',undefined,'row')
+  make(row,'span',String(i+1).padStart(2,'0'))
+  make(row,'span',title,'label')
+  if(patches.some(p=>p.index===i))make(row,'i').title='已修正'
+  button.onclick=()=>show(i)
+  return button
+})
+function split(){
+  $('stage').style.setProperty('--split',$('drag').value+'%')
+}
+$('drag').oninput=split
+split()
+function display(key){
+  mode=key
+  const {frames}=pages[index]
+  const a=mode==='change'?'pre':mode==='compare'?'preview':null
+  const b=mode==='diff'?'diff':'post'
+  const names={pre:'修正前',post:mode==='change'?'修正后':renderer,preview:'映页预览',diff:'越亮表示差异越大'}
+  for(const button of $('modes').children)button.setAttribute('aria-pressed',button.id===mode)
+  $('left').hidden=$('drag').hidden=$('line').hidden=$('tip').hidden=!a
+  if(a){$('left').src=frames[a];$('left').alt=names[a]}
+  $('right').src=frames[b];$('right').alt=names[b]
+  write('a',a?names[a]:names[b])
+  write('b',a?names[b]:'')
+}
+for(const b of $('modes').children)b.onclick=()=>display(b.id)
+function showBox(button,box){
+  const el=$('outline')
+  selected?.setAttribute('aria-pressed',false)
+  selected=button===selected?null:button
+  el.hidden=!selected
+  if(!selected)return
+  selected.setAttribute('aria-pressed',true)
+  const {x,y,w,h}=box
+  Object.assign(el.style,{left:x/12.8+'%',top:y/7.2+'%',width:w/12.8+'%',height:h/7.2+'%'})
+}
+function entry(parent,title,value,sub,box,adopted){
+  const btn=make($(parent),box?'button':'div')
+  const row=make(btn,'div',undefined,'row')
+  make(row,'span',title)
+  make(row,'strong',value,adopted?'good':'')
+  if(sub)make(btn,'small',sub)
+  if(box){
+    btn.setAttribute('aria-pressed',false)
+    btn.onclick=()=>showBox(btn,box)
+  }
+}
+function show(i){
+  if(i<0||i>=count)return
+  index=i
+  const p=pages[i],base=before.pages[i]
+  const patch=patches.find(v=>v.index===i)
+  const trial=report.trials.find(v=>v.index===i)
+  const reason=report.rejected.find(v=>v.index===i||v.index===undefined)
+  showBox(null)
+  items.forEach((b,k)=>b.setAttribute('aria-current',i===k))
+  const list=items[i].parentElement,item=items[i]
+  const a=list.getBoundingClientRect(),b=item.getBoundingClientRect()
+  if(b.top<a.top)list.scrollTop-=a.top-b.top
+  if(b.bottom>a.bottom)list.scrollTop+=b.bottom-a.bottom
+  if(b.left<a.left)list.scrollLeft-=a.left-b.left
+  if(b.right>a.right)list.scrollLeft+=b.right-a.right
+  write('title',p.title)
+  write('counter',(i+1)+' / '+count)
+  $('next').disabled=i===count-1
+  $('prev').disabled=i===0
+  write('mae',num(p.mae))
+  write('maeNote',patch?'从 '+num(base.mae)+' 降低 '+pct(gain(i)/base.mae):'RGB 绝对差均值')
+  write('ratio',pct(p.changedRatio))
+  write('ratioNote',patch?'原稿 '+pct(base.changedRatio):'阈值 '+report.threshold)
+  write('count',patch?'1 个对象':'0 个对象')
+  write('decision',patch?patch.id:'保留原始导出')
+  $('results').replaceChildren()
+  $('trial').hidden=!trial&&!reason
+  for(const r of trial?.results||[]){
+    const used=r.id===patch?.id
+    const obj=base.objects.find(v=>v.id===r.id)
+    entry('results',r.id||'原始导出',num(r.mae),r.id?(used?'采用 · ':'')+r.name:'',obj?.box,used)
+  }
+  write('reason',reason?.reason||(patch?'整稿复测通过。该对象在 PPTX 中为图片，在工程中仍可编辑。':'未找到通过复测条件的修改。'))
+  $('objects').replaceChildren()
+  const objects=p.objects.length?p.objects:p.regions
+  write('explain',objects.length?'按变化范围排序，点击定位。相交外框可能重复计算同一像素。':'未检测到超过阈值的像素。')
+  for(const v of objects.slice(0,6)){
+    entry('objects',v.id||'区域 '+v.box.x+', '+v.box.y,pct(v.changedRatio),v.name,v.box)
+  }
+  display(mode)
+}
+$('prev').onclick=()=>show(index-1)
+$('next').onclick=()=>show(index+1)
+document.addEventListener('keydown',e=>{
+  if(e.target===$('drag')||e.ctrlKey||e.metaKey||e.altKey)return
+  if(e.key==='ArrowLeft')show(index-1)
+  if(e.key==='ArrowRight')show(index+1)
+  if(e.key==='Escape')showBox(null)
+})
+show(initial)
+</script>
+</body>
+</html>

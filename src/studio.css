@@ -34,7 +34,7 @@ header{padding:0 20px;height:var(--header);border-bottom:1px solid var(--line);p
 .primary{background:var(--accent);color:white}
 button.primary:hover:not(:disabled),.split>button:hover:not(:disabled),#exportOpts:hover{background:#4634cd;color:white}
 .popup{position:relative}
-.menu{position:absolute;top:calc(100% + 7px);left:0;min-width:180px;padding:6px;background:white;box-shadow:var(--shadow),0 8px 42px #11123316;border-radius:12px;border:1px solid var(--line);z-index:15;color:var(--ink)}
+.menu{position:absolute;top:calc(100% + 7px);left:0;min-width:180px;padding:6px;background:white;box-shadow:var(--shadow),0 8px 42px #11123316;border-radius:12px;border:1px solid var(--line);z-index:15;color:var(--ink);max-height:calc(100dvh - 130px);overflow:auto}
 .menu.right{left:auto;right:0}
 .menu small{display:block;padding:8px 9px 4px}
 .menu button{width:100%;display:flex;justify-content:flex-start;padding:7px 9px}
@@ -111,6 +111,25 @@ dialog{width:min(680px,95vw);max-height:95dvh;box-shadow:0 24px 80px #16193230;p
 dialog::backdrop{background:#10152a54;backdrop-filter:blur(3px)}
 .dialogTitle,.prompt{margin-bottom:14px}
 #json{height:40dvh;margin:14px 0 6px}
+#webEditor{width:min(1160px,96vw)}
+#webOutput h3{margin:15px 0 6px;font-size:15px}
+#webOutput label{display:block;margin:10px 0}
+#webOutput input,#webOutput select{margin-top:4px}
+#webOutput p{color:var(--mute);line-height:1.7;margin:8px 0 14px}
+#webOutput hr{margin:18px 0}
+#webOutput #officeError{color:#ae421e;margin-bottom:0}
+#webOutput #officeError:empty{display:none}
+.webPanes{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,11fr);gap:16px;margin:14px 0}
+#webMode{width:126px;flex:none}
+#webAddress p{line-height:1.75;color:var(--mute)}
+#webUrl{margin:8px 0}
+.webPanes textarea{display:block;resize:none;height:calc(100% - 42px);min-height:260px;margin-top:10px}
+.webResult{display:flex;flex-direction:column;gap:10px}
+#webPreview{position:relative;display:grid;place-items:center;min-height:210px;height:min(35dvh,34vw);border-radius:8px;overflow:hidden;color:var(--mute);background:var(--canvas)}
+#webPoster{max-width:40%;height:60px;object-fit:contain}
+#webStatus{color:var(--mute);flex:1;min-width:160px;overflow-wrap:anywhere}
+#webStatus.warning{color:#ae421e}
+@media(max-width:760px){.webPanes{grid-template-columns:1fr}.webPanes textarea{height:200px;min-height:0}}
 .dialogFoot{margin-top:10px;flex-wrap:wrap}
 #err{color:#b34422;white-space:pre-line;max-height:80px;overflow:auto}
 #toast{position:fixed;bottom:64px;left:50%;transform:translateX(-50%);z-index:20;box-shadow:var(--shadow);color:white;background:#262839;border-radius:10px;padding:12px 20px;max-width:min(94vw,660px);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -118,6 +137,9 @@ main.focus{grid-template-columns:minmax(0,1fr)}
 main.focus nav,main.focus aside{display:none}
 #presentation{width:100vw;height:100dvh;max-width:none;max-height:none;background:#000;border:0;padding:0;border-radius:0;overflow:hidden;outline:none}
 #presentation[open]{display:grid;place-items:center}
+body:has(>#presentation[open])>:is(header,main){visibility:hidden}
+#showPage{position:relative}
+#showWeb{position:absolute;inset:0;pointer-events:none}
 #screen{width:min(100vw,100dvh*16/9);height:auto;display:block}
 .playbar{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);color:white;background:#11131fc9;border-radius:10px;padding:4px;opacity:0;transition:opacity .18s}
 #showLinks{width:auto;max-width:min(26vw,190px);background:#172024;color:#fff;border:1px solid #ffffff44;font-size:13px;padding:5px}

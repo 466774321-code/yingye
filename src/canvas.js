@@ -13,7 +13,7 @@ function getImage(source){
 function imageFor(l){
   if(l.type==='model3d') return (l.model||headphones).poster
   if(l.type==='media') return l.poster
-  if(l.type==='image') return l.resolved
+  if(l.type==='image'||l.type==='webview') return l.resolved
 }
 async function readyImages(layers){
   const loaded=new Map()

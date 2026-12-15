@@ -74,6 +74,7 @@ footer{display:flex;justify-content:space-between;gap:12px;border-top:1px solid 
 #stage{position:relative;width:min(100cqw,177.777778cqh);aspect-ratio:16/9;background:#070709;user-select:none;touch-action:pan-y pinch-zoom}
 #art{width:100%;height:100%;position:absolute;left:0;top:0;display:block;cursor:pointer}
 #targets{width:100%;height:100%;position:absolute;left:0;top:0;pointer-events:none;overflow:hidden}
+#webviews{position:absolute;inset:0;pointer-events:none}
 .target{fill:transparent;cursor:pointer;pointer-events:auto;stroke:none}
 .target:hover,.target:focus-visible{fill:#7fbfff22;stroke:#82beff;stroke-width:2}
 #labels{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
@@ -151,6 +152,7 @@ video{display:block;background:#000;width:100%;max-height:calc(90dvh - 52px)}
   <div class="top">
     <div class="row"><button id="home" aria-label="返回目录" title="返回目录"><svg><use href="#list"/></svg><span>目录</span></button><h2 id="title"></h2></div>
     <div class="buttons">
+      <button id="stopWeb" title="停止交互" aria-label="停止交互" hidden><svg><use href="#close"/></svg><span>停止交互</span></button>
       <button id="playfilm" aria-label="播放视频" title="播放视频"><svg><use href="#play"/></svg><span>播放视频</span></button>
       <a id="getppt" download aria-label="下载 PPTX" title="下载 PPTX"><svg><use href="#file"/></svg><span>PPTX</span></a>
       <button id="infoBtn" aria-label="页面信息" title="页面信息" aria-expanded="false"><svg><use href="#info"/></svg><span>页面信息</span></button>
@@ -161,6 +163,7 @@ video{display:block;background:#000;width:100%;max-height:calc(90dvh - 52px)}
     <div id="viewport"><div id="stage">
       <img id="art" class="poster" alt="" draggable="false">
       <svg viewBox="0 0 1280 720" id="targets"></svg>
+      <div id="webviews"></div>
       <p id="labels"></p>
     </div></div>
     <section id="cue"></section>
@@ -181,6 +184,7 @@ video{display:block;background:#000;width:100%;max-height:calc(90dvh - 52px)}
 <script type="application/json" id="collection">__DECKS__</script>
 <script>
 'use strict'
+/*__WEB_RUNTIME__*/
 const $=id=>document.getElementById(id)
 const books=JSON.parse($('collection').textContent)
 $('collection').remove()
@@ -276,7 +280,18 @@ function details(){
   }
   $('shelf').scrollTop=0
 }
+let webStage
+function showWidgets(items){
+  webStage?.dispose()
+  webStage=null
+  $('stopWeb').hidden=true
+  if(!items?.length)return
+  webStage=webRuntime.mount($('webviews'),1280,720,{onStart:()=>$('stopWeb').hidden=false})
+  webStage.update(items)
+}
+$('stopWeb').onclick=()=>showWidgets(book.pages[page].webviews)
 function home(search=false){
+  showWidgets()
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})
   if($('movie').open)$('movie').close()
   $('viewer').hidden=true;$('library').hidden=false
@@ -315,6 +330,7 @@ function go(i){
   if(!book||!Number.isInteger(i)||!book.pages[i])return
   page=i
   const p=book.pages[i]
+  showWidgets(p.webviews)
   $('art').src=p.image;$('art').alt=p.title
   $('labels').textContent=p.text
   $('cue').replaceChildren()
@@ -372,7 +388,7 @@ $('dismiss').onclick=()=>setInfo(false)
 $('back').onclick=()=>go(page-1)
 $('forward').onclick=()=>go(page+1)
 $('art').onclick=e=>{
-  if(Date.now()-lastSwipe<400)return
+  if(Date.now()-lastSwipe<400||book.pages[page].advanceOnClick===false)return
   const r=e.target.getBoundingClientRect()
   go(page+(e.clientX<r.x+r.width*.32?-1:1))
 }

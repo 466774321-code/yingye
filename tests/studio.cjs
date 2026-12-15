@@ -1381,6 +1381,58 @@ async function proofChecks(page){
   ok(result.bad===5&&result.fallback&&result.limited,'保护锁定组合和原生图层，未改页退化则返回原始文件，限制转图数量')
 }
 
+async function proofCliChecks(page){
+  const {proofArgs,screenshotFiles,proof}=require('../scripts/proof.cjs')
+  const {pathToFileURL}=require('node:url')
+  const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'yingye-test-'))
+  const shots=path.join(tmp,'截图')
+  const input=path.join(tmp,'校样.json')
+  const title='导出 </script> <em>比较</em>'
+  try{
+    fs.mkdirSync(shots)
+    fs.writeFileSync(input,JSON.stringify({name:title,slides:[{type:'canvas',title,layers:[]},
+      {type:'canvas',title:'第二张',bg:'#000000',layers:[]}]}))
+    assert.throws(()=>proofArgs([input,tmp,'--screens='+shots,'--refine']))
+    assert.throws(()=>proofArgs([input,tmp,'--threshold=500']))
+    const options=proofArgs([input,tmp,'--refine','--limit=5','--min-gain=.8','--max-changes=1']).options
+    assert.deepEqual(options,{limit:5,minGain:.8,maxChanges:1})
+    for(let i=1;i<=12;i++)fs.writeFileSync(path.join(shots,'幻灯片 '+i+'.PNG'),'')
+    assert.equal(path.basename(screenshotFiles(shots,12)[9]),'幻灯片 10.PNG')
+    assert.throws(()=>screenshotFiles(shots,2))
+    fs.renameSync(path.join(shots,'幻灯片 12.PNG'),path.join(shots,'13.PNG'))
+    assert.throws(()=>screenshotFiles(shots,12))
+    fs.rmSync(shots,{recursive:true})
+    fs.mkdirSync(shots)
+    for(const i of [1,2])await writeBlob(page,path.join(shots,'幻灯片'+i+'.png'),
+      ()=>Yingye.renderSlide({name:'截图',slides:[{type:'canvas',layers:[]}]}))
+    const dest=await proof(proofArgs([input,tmp,'--screens='+shots]))
+    const report=JSON.parse(fs.readFileSync(path.join(dest,'report.json')))
+    ok(dest!==tmp&&fs.existsSync(input)&&report.before.pages[0].mae===0&&report.after.pages[1].mae>200&&
+      !fs.existsSync(path.join(dest,'verified.pptx')),'按数字页码核对外部截图，不覆盖用户文件或擅自采用修正')
+    const viewer=await page.context().browser().newPage()
+    const errors=[]
+    viewer.on('pageerror',e=>errors.push(e.message))
+    await viewer.goto(pathToFileURL(path.join(dest,'index.html')).href)
+    assert.equal(await viewer.locator('#title').textContent(),'第二张')
+    await viewer.focus('#drag')
+    await viewer.keyboard.press('ArrowRight')
+    assert.equal(await viewer.locator('#drag').inputValue(),'51')
+    await viewer.click('#diff')
+    await viewer.click('#objects button:first-child')
+    assert.ok(await viewer.isVisible('#outline'))
+    await viewer.keyboard.press('ArrowLeft')
+    await viewer.click('#compare')
+    await viewer.setViewportSize({width:360,height:780})
+    const valid=await viewer.evaluate(async()=>{
+      await Promise.all([...document.images].map(i=>i.decode()))
+      return document.body.scrollWidth===innerWidth&&!document.querySelector('em')&&document.querySelector('#change').hidden
+    })
+    assert.deepEqual(errors,[])
+    ok(valid&&await viewer.locator('#title').textContent()===title,'离线报告打开实图，支持键盘翻页、拖动比较、差异定位和窄屏')
+    await viewer.close()
+  }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+}
+
 withStudio(async page=>{
   page.setDefaultTimeout(15000)
   await ui(page)
@@ -1411,6 +1463,7 @@ withStudio(async page=>{
   await numericTableChecks(page)
   await multiMotionChecks(page)
   await autoMediaChecks(page)
+  await proofCliChecks(page)
   await proofChecks(page)
   await boxChecks(page)
 }).then(standalone).catch(e=>{console.error(e);process.exitCode=1})

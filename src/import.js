@@ -382,15 +382,25 @@ async function importPptx(file){
     async function tree(el){
       const result=[]
       for(let shape of el?.children||[]){
-        let formula
+        let formula,webview
         if(shape.localName==='AlternateContent'){
           const choice=child(shape,'Choice')?.firstElementChild
           const math=desc(choice,'oMath')
           if(math){
             try{formula=readFormula(math)}catch{}
           }
+          const webRef=desc(choice,'webextensionref')
+          if(webRef?.namespaceURI===webNamespace){
+            const relation=rels.get(relId(webRef))
+            if(relation?.kind==='webextension'){
+              try{webview=readWebExtension(await getXml(relation.file))}catch{}
+            }
+          }
           if(desc(choice,'model3d')||formula) shape=choice
-          else{shape=child(shape,'Fallback')?.firstElementChild||choice;warn('扩展对象已使用兼容表示')}
+          else{
+            shape=child(shape,'Fallback')?.firstElementChild||choice
+            if(!webview)warn('扩展对象已使用兼容表示')
+          }
         }
         const tag=shape?.localName
         if(!['pic','sp','grpSp','graphicFrame','cxnSp'].includes(tag)) continue
@@ -437,6 +447,11 @@ async function importPptx(file){
           const blip=desc(shape,'blip')
           const src=await embedded(rels.get(blip?.getAttributeNS(relNS,'embed'))?.file)
           if(!src){warn('无法读取外链图片或不支持的图片格式');continue}
+          if(webview){
+            delete b.jump;delete b.href
+            result.push({...b,...webview,type:'webview',poster:src,opacity:clamp(num(desc(blip,'alphaModFix'),'amt',1e5)/1e5)})
+            continue
+          }
           const r=desc(shape,'srcRect')
           const crop={left:num(r,'l')/1e5,right:num(r,'r')/1e5,top:num(r,'t')/1e5,bottom:num(r,'b')/1e5}
           const stream=desc(shape,'media')
@@ -545,6 +560,7 @@ async function importPptx(file){
     const duration=Number(timing?.getAttributeNS('http://schemas.microsoft.com/office/powerpoint/2010/main','dur'))
     slides.push({id:pageId,title:attr(desc(page,'cSld'),'name'),type:'canvas',master:attr(page.documentElement,'showMasterSp')==='0'?false:undefined,bg:fromOOXMLFill(desc(page,'bgPr'),theme).color||theme.bg1||'#FFFFFF',layers,notes,
       advance:advance>=0&&advance<=3600000?advance:undefined,duration:duration>0?duration:undefined,
+      advanceOnClick:['0','false'].includes(attr(timing,'advClick'))?false:undefined,
       direction:({l:'left',r:'right',u:'up',d:'down'})[attr(timing?.firstElementChild,'dir')],
       transition:transitions.includes(transition)?transition:undefined})
   }

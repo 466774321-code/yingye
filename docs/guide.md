@@ -92,6 +92,8 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 |---|---|---|
 | 继续在映页改稿 | 保存工程 JSON | 全部工程数据，含嵌入的素材及字体 |
 | 在 PowerPoint 演示 | 导出 PPTX | 对象、动画、媒体、导航与讲稿 |
+| 在幻灯片中操作网页 | 下载文稿和启动器 | 交互 PPTX 和通用 Windows 播放器。播放器运行时，只需分发交互 PPTX |
+| 在浏览器中操作网页 | 交互 HTML | 一个文件，本地代码可离线运行，在线网址需要网络，普通图层以静态画面呈现 |
 | 发送阅读稿 | 导出 PDF | 固定画面，可搜索文字索引、书签和链接，音视频只显示封面 |
 | 不装演示软件直接阅读 | 导出离线阅览 HTML | 单文件静态页面、搜索、缩略图、全屏与链接。菜单导出默认不附讲稿 |
 | 检查细节 | 当前页 PNG 或整套总览 | 固定画面 |
@@ -128,6 +130,61 @@ HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在
 {"patches":[{"index":0,"id":"title","changes":{"x":100,"size":64}}]}
 ~~~
 
+## 交互网页与 PowerPoint 加载项
+
+### 在一份文稿里放多个网页
+
+1. 在「更多插入工具 → 交互网页」中选择本地 HTML，或分别填写 HTML、CSS 和 JavaScript。也可以选择「单摆实验示例」。只预览自己信任的代码。
+2. 点击「运行预览」，操作网页，截取需要的封面或选择本地图片。插入后可双击编辑。在同一页继续插入其他网页，分别调整位置和大小。
+3. 点击「放映」，在每个区域点「启动交互」。在映页中切页或停止交互会释放网页实例，重新启动时恢复初值。需要频繁点按的页面可设置 `advanceOnClick: false`，用方向键或翻页按钮继续。
+
+普通 `article` 用于排版。需要运行脚本的区域请单独用 `webview`，标题和图例可以保留为原生文本。下面的 JSON 可直接粘贴到「AI 设计」。
+
+~~~json
+{"name":"计数实验","slides":[{"type":"canvas","title":"点击计数","advanceOnClick":false,"layers":[
+  {"type":"webview","id":"counter","name":"计数器","x":180,"y":140,"w":920,"h":440,
+   "html":"<button>0</button>",
+   "css":"body{display:grid;place-items:center;height:100vh;background:#102d43}button{font-size:80px;padding:20px 60px}",
+   "javascript":"const b=document.querySelector('button'); b.onclick=()=>b.textContent=Number(b.textContent)+1"}
+]}]}
+~~~
+
+本地代码可包含内联 HTML、CSS、JavaScript、SVG 和 Canvas，`poster` 可指定本地图片资源。网页在单独的沙盒中运行，需自带图片、字体、脚本等资源。外部脚本、远程数据请求及嵌套网页受限。不要把私钥或口令写进文稿。放映时网页显示在普通画面上方，建议给每个网页留出独立区域。PowerPoint 交互导出要求网页位于画布顶层，且没有旋转、翻转或矩阵变换。
+
+### 使用互联网网址
+
+选择「更多插入工具 → 交互网页 → 在线网址」。如果网站提供「嵌入」按钮，把嵌入代码中 `iframe` 的 `src` 地址填入网址框。填写完整的公开 HTTPS 地址，点击「运行预览」确认该网站允许嵌入。在线页面请用本地图片作为封面。下面是 [PhET 中文钟摆实验](https://phet.colorado.edu/zh_CN/simulations/pendulum-lab)对应的图层。
+
+~~~json
+{"type":"webview","id":"lab","name":"PhET 钟摆实验","x":40,"y":108,"w":812,"h":524,
+ "url":"https://phet.colorado.edu/sims/html/pendulum-lab/latest/pendulum-lab_all.html?locale=zh_CN"}
+~~~
+
+- 用 `url` 时省略 `html`、`css` 和 `javascript`。文稿保留网址，网页内容由原网站提供，可能随时间变化。请勿分享带访问令牌、口令或敏感查询参数的网址。
+- 打开工程、截取缩略图或导出时不会访问目标网站。预览或放映时，核对域名再点击「载入网页」。网页下方可重试或查看「无法显示？」。加载项本身仍需要访问播放器与 Office.js。
+- 使用[网页嵌入策略](https://developer.mozilla.org/zh-CN/docs/Web/HTTP/Reference/Headers/X-Frame-Options)或 [frame-ancestors](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) 限制来源的网站可能拒绝显示。沙盒也限制登录、存储、表单与弹窗。请优先使用站方支持的嵌入地址。在线网页与本地网页可同页展示，两者独立操作。
+
+### 在新电脑上试放映
+
+导出时默认选择「新电脑」。把 ZIP 解压到本地，保留同目录的两个文件。需要支持并允许[内容加载项](https://learn.microsoft.com/zh-cn/office/dev/add-ins/design/content-add-ins)的 Windows 桌面版 Microsoft PowerPoint。
+
+- **Start-Windows.cmd** 是多份文稿共用的播放器。双击启动。如果没有 Node.js 22 或更新版及 npm，可在确认后下载[官方便携版](https://nodejs.org/en/download/archive/v22.24.0)。脚本校验 SHA-256，把运行环境放在当前用户目录，不修改系统 PATH。
+- **slides.pptx** 保存原生对象、每个网页的源码或网址以及兼容封面。无需附带 HTML 或 JSON。播放器启动后尝试自动打开这份文稿。改过文件名时，请自行使用 PowerPoint 打开。
+
+第一次按提示确认后，启动器通过 npm 调用微软的开发工具安装本机 HTTPS 开发证书、注册测试加载项，并把清单保存在 `%LOCALAPPDATA%\Yingye\PowerPoint`。只在允许这些操作的电脑上使用，需要能访问微软 Office.js。放映时保留启动器窗口。看到「启动交互」后即可操作。若只看到封面或加载错误，请确认使用了交互版文稿、播放器仍在运行，且 PowerPoint 允许加载项。组织限制侧载时，请联系管理员部署加载项，或导出离线交互 HTML。
+
+所有网页共用 `https://localhost:3000/index.html`。服务仅监听本机回环地址，提供通用播放器及图标。每个网页对象独立保存自己的 [Office 设置](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/persisting-add-in-state-and-settings)。同页、跨页和多份文稿都可共用这个端口。已有播放器运行时，可直接打开后续的交互 PPTX。其他程序占用 3000 端口时请先处理端口冲突。
+
+结束放映后在启动窗口按 Ctrl+C。下次启动按回车继续，或输入 Y 重新配置。需要注销时先停止播放器，再启动并输入 U。开发证书可能被其他项目共用。确认无需保留后，可在有 npm 的终端中运行 `npx office-addin-dev-certs uninstall`。
+
+### 验收与部署
+
+- `npm run demo:multi-web` 在 `dist/MultiWeb/Minimal/` 生成两文件示例。第一页把左侧调至 6 Hz，右侧初相位应保持 30°。只暂停左侧，右侧的光点应继续运动。用方向键到第二页，点「启动交互」，拖动摆球。
+- `npm run demo:pendulum` 在 `dist/Pendulum/Minimal/` 生成单页实验。复位后从地球切换至月球，理论周期应从 2.041 秒变为 5.022 秒。把摆长从 1 米缩短到 0.25 米，周期应减半。
+- `npm run demo:online` 在 `dist/Online/Minimal/` 生成联网示例。先退出旧版本的播放器。左侧载入 PhET 中文钟摆实验，选择「入门」并拖动摆球。右侧启动文稿内的计算器，设置相同的星球和摆长。地球上摆长 0.70 米时，小角近似周期为 1.678 秒。
+- 在映页中打开交互 PPTX 可以恢复网页源代码或在线网址。普通 PPTX、PDF 和静态阅览版保留网页封面。交互 HTML 可直接在浏览器内运行，无需加载项和本机端口。
+- 组织使用可选 Microsoft 365 管理中心集中部署或 Windows 受信任共享目录。指定播放器 HTTPS 目录，按部署包说明发布 `web/` 并安装 `manifest.xml`，无需把文稿放在网站上。其他系统请参考[微软侧载指南](https://learn.microsoft.com/zh-cn/office/dev/add-ins/testing/test-debug-office-add-ins)。
+
 ## 工程与导出
 
 - 工程包括 name、slides 及可选的 assets、design、components、fonts、master、mode。每页可用 notes 写讲稿。自动排版沿用 cover、story、focus、chart、end。HTML 页保存 html，自由画布页使用 type 为 canvas 和从底到顶的 layers。
@@ -163,6 +220,9 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | compareExport(p, index, actual) | 传入外部播放器实际渲染的 16∶9 PNG 或 JPEG Data URL，异步返回差异图、平均误差和改变比例 |
 | patchElement、applyPatches | 返回修改后的新工程，调用 preview 可应用到编辑器 |
 | exportPptx、feedbackBundle | 异步返回 PPTX 或诊断 ZIP 的 Blob |
+| exportPptx(p, {office:{}}) | 返回交互 PPTX。未传 office 时，网页区域只保留封面 |
+| exportOfficeBundle(p, options) | 本机默认返回两文件 ZIP。full 设为 true 时保留开发文件。组织部署可传 baseUrl、storeType（EXCatalog 或 FileSystem）和共享路径 store |
+| exportInteractive(p) | 异步返回自带交互网页的单文件 HTML |
 | appendProject(base, extra)、toCanvas(p, index) | 合并工程，或把指定页解析为自由画布 |
 | wordArt、wordArtNames、warpNames | 预设样式及名称表，wordArt('neon', 96) 返回普通文字属性 |
 | textStacks(p, index)、replaceStack(p, index, id, text) | 检测整组叠字，或生成局部修改过的新工程 |
@@ -236,12 +296,13 @@ npm ci
 npm run build
 npm test
 npm run export -- 工程.json 成品.pptx --png --pdf --viewer
+npm run export -- 交互工程.json 兼容版.pptx --interactive --office
 npm run film -- 工程.json 演示.mp4 1920 30 --media=all --hold=2000 --click-delay=600
 node build.cjs --project 工程.json 独立演示.html
 npm run release
 ~~~
 
-命令行导出也接受由 article 组成的 HTML 片段。除 PPTX 外会生成同名总览 PNG 和 review.json，--png 另存逐页 1920 × 1080 预览。--pdf 和 --viewer 另存静态 PDF 及阅览 HTML。MP4 需要支持 libx264 和 AAC 的 FFmpeg，可用 FFMPEG 指定可执行文件。帧宽为 32 的倍数，帧率取 1 至 60 的整数。媒体策略为 auto、all 或 poster，默认 auto。独立演示包含编辑器、指定工程和该工程用到的内置素材。「文件 → 恢复初始演示」可重新载入初始内容。release 默认写入 .build/release。
+命令行导出也接受由 article 组成的 HTML 片段。除 PPTX 外会生成同名总览 PNG 和 review.json，--png 另存逐页 1920 × 1080 预览。--pdf 和 --viewer 另存静态 PDF 及阅览 HTML。含交互网页时，--interactive 另存离线交互 HTML，--office 另存含交互 PPTX 和启动器的 ZIP。MP4 需要支持 libx264 和 AAC 的 FFmpeg，可用 FFMPEG 指定可执行文件。帧宽为 32 的倍数，帧率取 1 至 60 的整数。媒体策略为 auto、all 或 poster，默认 auto。独立演示包含编辑器、指定工程和该工程用到的内置素材。「文件 → 恢复初始演示」可重新载入初始内容。release 默认写入 .build/release。
 
 npm test 会在 .build/test 生成实际演示、截图和独立工程测试样本。可选用 .NET 8 及 Microsoft Open XML SDK 校验 Office 2019 文件结构。此项不替代真实 PowerPoint 播放测试。
 
@@ -255,6 +316,7 @@ dotnet run --project tests/openxml -- .build/test/*.pptx
 | --- | --- |
 | 场景、网页布局与绘制 | [scene.js](../src/scene.js)、[web.js](../src/web.js)、[vector.js](../src/vector.js)、[canvas.js](../src/canvas.js) |
 | PowerPoint 导入与导出 | [import.js](../src/import.js)、[native.js](../src/native.js)、[motion.js](../src/motion.js)、[fonts.js](../src/fonts.js) |
+| 交互网页 | [web-editor.js](../src/web-editor.js)、[web-runtime.js](../src/web-runtime.js)、[office.js](../src/office.js)、[启动器](../scripts/office-launch.cmd)、[多网页测试](../tests/webview.cjs) |
 | 文字、公式、表格与图表 | [art-text.js](../src/art-text.js)、[math.js](../src/math.js)、[data.js](../src/data.js) |
 | 图片与模型 | [picture.js](../src/picture.js)、[poses.js](../src/poses.js)、[model-view.js](../src/model-view.js) |
 | 编辑器 | [studio.html](../src/studio.html)、[studio.js](../src/studio.js)、[editor.js](../src/editor.js)、[controls.js](../src/controls.js) |
