@@ -10,12 +10,16 @@
 
 ## 快速开始
 
-在项目根目录用 Node.js 22 和 npm 执行以下命令。
+只想看演示，可以直接下载[成稿](#演示作品)。如果要运行编辑器，请先安装 Git 和 Node.js 22（含 npm），然后执行以下命令。
 
 ~~~sh
+git clone https://github.com/466774321-code/yingye.git
+cd yingye
 npm ci
 npm run build
 ~~~
+
+也可以[下载项目 ZIP](https://github.com/466774321-code/yingye/archive/refs/heads/main.zip)，解压后在包含 `package.json` 的目录中执行最后两条命令。
 
 用桌面版 Chrome 或 Edge 打开根目录生成的 **映页.html**。构建完成后，可以把这个文件单独复制到其他电脑上使用。
 
