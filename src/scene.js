@@ -198,7 +198,7 @@ function checkGradient(g){
   return Array.isArray(s)&&s.length>=2&&s.every((q,i)=>q&&isColor(q.color)&&unit(q.opacity??1)&&unit(q.at)&&(!i||q.at>=s[i-1].at))&&unit(g.cx??.5)&&unit(g.cy??.5)
 }
 function checkStroke(s){
-  return s&&(isColor(s.color)||s.gradient)&&(!s.gradient||checkGradient(s.gradient))&&Number.isFinite(s.width)&&s.width>=0&&unit(s.opacity??1)&&[undefined,'solid','dot','dash'].includes(s.dash)
+  return s&&(isColor(s.color)||s.gradient)&&(!s.gradient||checkGradient(s.gradient))&&Number.isFinite(s.width)&&s.width>=0&&unit(s.opacity??1)&&[undefined,'solid','dot','dash'].includes(s.dash)&&[undefined,'center','inside'].includes(s.align)
 }
 function checkText(t){
   return [undefined,'horizontal-tb','vertical-rl','vertical-lr'].includes(t.writingMode)&&(typeof t.text==='string'||Array.isArray(t.runs))&&positive(t.size)&&validFont(t.font)&&

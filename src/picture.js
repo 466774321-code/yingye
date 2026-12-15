@@ -31,10 +31,7 @@ function cssMask(style,w,h,warn){
   const clip=style.clipPath
   if(!clip||clip==='none')return
   const match=/^([a-z]+)\((.*)\)$/.exec(clip)
-  function unitValue(str,length){
-    if(!/^-?[\d.]+(?:px|%)?$/.test(str))throw Error('无效的裁剪尺寸')
-    return parseFloat(str)*(str.endsWith('%')?length/100:1)
-  }
+  const unitValue=cssLength
   try{
     if(!match)throw Error()
     const [_,kind,params]=match
@@ -46,6 +43,22 @@ function cssMask(style,w,h,warn){
         const [x,y]=pair.trim().split(/\s+/)
         return unitValue(x,w)+' '+unitValue(y,h)
       }).join(' L')+'Z'
+    }else if(kind==='inset'){
+      const expand=s=>{
+        const values=s.trim().split(/\s+/)
+        if(values.length>4)throw Error()
+        const [a,b=a,c=a,d=b]=values
+        return [a,b,c,d]
+      }
+      const [insets,round='0']=params.split(/\s+round\s+/)
+      const [t,r,b,l]=expand(insets).map((s,i)=>cssLength(s,i%2?w:h))
+      const width=w-l-r,height=h-t-b
+      if(!(width>0&&height>0))throw Error()
+      const [x,y=x]=round.split('/')
+      const xs=expand(x),ys=expand(y)
+      const pairs=xs.map((s,i)=>[cssLength(s,width),cssLength(ys[i],height)])
+      const shape=boxContour(width,height,boxRadii(width,height,pairs))
+      d=SvgPath(shape.d).translate(l,t).round(5).toString()
     }else if(kind==='path'){
       const value=/^(?:nonzero,\s*)?["'](.+)["']$/.exec(params)
       if(value)d=value[1]
@@ -62,7 +75,7 @@ function cssMask(style,w,h,warn){
     }
     pathCommands(d)
     return {d,viewW:w,viewH:h}
-  }catch{warn('无法转换 clip-path，请使用 polygon、path、circle 或 ellipse')}
+  }catch{warn('无法转换 clip-path，请使用 polygon、path、inset、circle 或 ellipse')}
 }
 // x and y choose a point in the available pan range (0 and 1 touch the edges).
 function frameCrop(sw,sh,{w=W,h=H,x=.5,y=.5,zoom=1}={}){

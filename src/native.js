@@ -66,7 +66,7 @@ function strokeXML(l,a){
   const s=l.stroke
   if(!s?.width) return '<a:ln><a:noFill/></a:ln>'
   const cap=({butt:'flat',square:'sq'})[s.cap]||'rnd'
-  return '<a:ln w="'+emu(s.width)+'" cap="'+cap+'">'+fillXML(s,a*(s.opacity??1))+
+  return '<a:ln w="'+emu(s.width)+'" cap="'+cap+'"'+(s.align==='inside'?' algn="in"':'')+'>'+fillXML(s,a*(s.opacity??1))+
     '<a:prstDash val="'+(s.dash||'solid')+'"/><a:round/>'+(l.type==='line'&&l.arrow!==false?'<a:tailEnd type="triangle"/>':'')+'</a:ln>'
 }
 function effectsXML(l,a){

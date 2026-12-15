@@ -86,7 +86,9 @@ function drawStroke(c,l,path){
   const s=l.stroke
   if(!s?.width) return
   c.save()
-  c.lineWidth=s.width
+  const inside=s.align==='inside'&&l.type!=='line'
+  if(inside)c.clip(path)
+  c.lineWidth=s.width*(inside?2:1)
   c.globalAlpha*=s.opacity??1
   c.strokeStyle=canvasPaint(c,{...s,w:l.w,h:l.h})
   c.setLineDash(s.dash==='dash'?[s.width*4,s.width*3]:s.dash==='dot'?[s.width,s.width*2]:[])

@@ -103,6 +103,9 @@ function addStroke(t){
   },{values:{solid:'纯色',linear:'线性渐变',radial:'径向渐变'},rebuild:true})
   if(s.gradient) editGradient(s.gradient,'描边')
   selectControl(ed,'线型',s,'dash',{solid:'实线',dash:'虚线',dot:'点线'},'solid')
+  if(['rect','ellipse','image','path'].includes(t.type)){
+    selectControl(ed,'描边位置',s,'align',{center:'居中',inside:'内侧'},'center')
+  }
 }
 function fills(t){
   const g=t.gradient

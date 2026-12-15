@@ -1298,6 +1298,38 @@ async function standalone(){
     ok(b,'工程图片优先，保留原图且没有无关署名')
   })
 }
+async function referencePage(page,source){
+  const tab=await page.context().browser().newPage({viewport:{width:1280,height:720}})
+  try{
+    await tab.setContent('<!doctype html><style>*{box-sizing:border-box;margin:0;padding:0}article{position:relative;width:1280px;height:720px}svg{display:block}</style>'+source)
+    return 'data:image/png;base64,'+(await tab.screenshot()).toString('base64')
+  }finally{await tab.close()}
+}
+async function boxChecks(page){
+  const source=[
+    '<article style="background:#0c1424;padding:60px">',
+    '<div data-id="badge" style="width:400px;height:195px;background:linear-gradient(120deg,#02bbfc,#004b7f);border:16px solid #edfcff;border-radius:56px"></div>',
+    '<div data-id="accent" style="margin-top:50px;width:445px;height:166px;background:#23354f;border-left:16px solid #ff902b;border-bottom:6px solid #287bc2"></div>',
+    '<div data-id="cut" style="position:absolute;left:560px;top:60px;width:570px;height:510px;background:#9bcfff;border-radius:10% 180px 23% 64px / 18% 48px 32% 0px;border:6px solid white"></div>',
+    '<div style="position:absolute;left:70px;top:535px;width:350px;height:126px;background:#294675 linear-gradient(to right,transparent,#438eef);border-radius:64px 10px 64px 10px;border:4px solid #ffb511"></div>',
+    '<div data-id="slice" style="position:absolute;left:770px;top:590px;width:340px;height:100px;background:#fa7766;clip-path:inset(10px 5% round 20px 4px / 28px 5px)"></div></article>'
+  ].join('')
+  const result=await page.evaluate(async({source,reference})=>{
+    const A=Yingye,p=window.boxProject=A.parse(source)
+    const diff=await A.compareExport(p,0,reference)
+    const q=(await A.importPptx(await A.exportPptx(p))).project
+    const after=await A.compareExport(q,0,reference)
+    const item=id=>q.slides[0].layers.find(l=>l.id===id)
+    return {mae:diff.mae,read:after.mae,badge:item('badge'),cut:item('cut').type,
+      edges:item('accent').children.map(l=>l.id),slice:item('slice').type,stats:A.getEditability(p)}
+  },{source,reference:await referencePage(page,source)})
+  ok(result.mae<.7&&result.read<.7,'非对称圆角、透明渐变和分边框两轮渲染与浏览器基准一致')
+  ok(result.badge.stroke.align==='inside'&&result.badge.gradient.stops.length===2&&Math.abs(result.badge.radius-56)<.001,'描边与渐变同属一个可编辑原生对象')
+  assert.deepEqual(result.edges,['accent-bg','accent-edge-bottom','accent-edge-left'])
+  ok(result.cut==='path'&&result.slice==='path'&&result.stats.native===result.stats.total,'独立边框和 inset 椭圆裁剪生成原生路径')
+  await exportPptx(page,file('web-boxes.pptx'),'boxProject')
+}
+
 withStudio(async page=>{
   page.setDefaultTimeout(15000)
   await ui(page)
@@ -1328,4 +1360,5 @@ withStudio(async page=>{
   await numericTableChecks(page)
   await multiMotionChecks(page)
   await autoMediaChecks(page)
+  await boxChecks(page)
 }).then(standalone).catch(e=>{console.error(e);process.exitCode=1})

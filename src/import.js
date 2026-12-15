@@ -41,7 +41,7 @@ function readStroke(pr,theme,sx){
   const ln=child(pr,'ln')
   const line=fromOOXMLFill(ln,theme)
   if(!ln||line.fillOpacity===0) return
-  return {width:num(ln,'w',9525)*sx,color:line.color,opacity:line.fillOpacity??1,gradient:line.gradient,
+  return {width:num(ln,'w',9525)*sx,align:attr(ln,'algn')==='in'?'inside':undefined,color:line.color,opacity:line.fillOpacity??1,gradient:line.gradient,
     cap:({sq:'square',flat:'butt',rnd:'round'})[attr(ln,'cap')],dash:({dash:'dash',dot:'dot'})[attr(desc(ln,'prstDash'),'val')]}
 }
 function readEffects(el,sx){
