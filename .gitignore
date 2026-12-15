@@ -1,0 +1,39 @@
+# Dependencies and build outputs
+node_modules/
+.build/
+dist/
+coverage/
+/映页.html
+/Yingye.html
+/Yingye-source.zip
+tests/openxml/bin/
+tests/openxml/obj/
+
+# Generated presentations and reports. Published decks live in examples/.
+*.pptx
+!examples/*.pptx
+*.review.json
+*-pages/
+*-viewer.html
+*.webm
+*.mp4
+!tests/clip.mp4
+*.zip
+
+# Local settings, tools and office recovery files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+*.log
+.wpp_backup/
+.~lock.*#
+~$*
+~tmp*.TMP
+testfile[0-9]*

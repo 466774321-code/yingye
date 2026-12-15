@@ -1,0 +1,994 @@
+function editPicture(t){
+  action(ed,'替换图片',()=>uploadPhoto(t),'full ghost')
+  field(ed,'适应方式','select',t.crop?'manual':t.fit||'cover',v=>{
+    if(v==='manual'){
+      const img=getImage(sourceOf(t.src,project)).img
+      if(!img.naturalWidth)throw Error('图片载入后即可取景')
+      t.crop=frameCrop(img.naturalWidth,img.naturalHeight,{w:t.w,h:t.h,x:t.focusX,y:t.focusY})
+    }else{delete t.crop;t.fit=v}
+  },{values:{cover:'裁剪填充',contain:'完整显示',fill:'拉伸',manual:'精确取景'},rebuild:true})
+  const shape=typeof t.mask==='object'&&t.mask?'custom':t.mask||'rect'
+  field(ed,'图片形状','select',shape,v=>{
+    if(v!=='rect')delete t.radius
+    t.mask=v==='custom'?framePath(shape==='ellipse'||shape==='rect'?'arch':shape):v
+    if(v!=='rect'&&t.fit==='contain')t.fit='cover'
+  },{values:maskNames,rebuild:true})
+  if(shape==='custom'){
+    field(ed,'蒙版路径 d','textarea',t.mask.d,v=>{
+      pictureOutline({...t,mask:{...t.mask,d:v}});t.mask.d=v
+    })
+    const size=row()
+    numeric(size,'路径宽',t.mask,'viewW',t.mask.viewW||t.w,.01)
+    numeric(size,'路径高',t.mask,'viewH',t.mask.viewH||t.h,.01)
+  }
+  if(t.crop){
+    const c=t.crop
+    const wrap=row(ed,'numbers')
+    wrap.onchange=edit
+    for(const [k,k2,name] of [['left','right','左'],['right','left','右'],['top','bottom','上'],['bottom','top','下']]){
+      field(wrap,'裁'+name+' %','number',+(c[k]*100).toFixed(4),v=>{
+        if(v/100+c[k2]>=1)throw Error('请保留可见区域')
+        c[k]=v/100
+      },{min:0,max:99.9999,step:'any'})
+    }
+    const img=getImage(sourceOf(t.src,project)).img
+    const reset=frameCrop(1,1)
+    const a=img.naturalWidth&&frameCrop(img.naturalWidth,img.naturalHeight,{w:t.w,h:t.h})||reset
+    const pose={x:c.left+c.right?c.left/(c.left+c.right):.5,y:c.top+c.bottom?c.top/(c.top+c.bottom):.5,
+      zoom:clamp((1-a.left-a.right)/(1-c.left-c.right),1,100)}
+    function position(key,v){
+      pose[key]=v
+      const crop=frameCrop(img.naturalWidth,img.naturalHeight,{...pose,w:t.w,h:t.h})
+      Object.assign(c,crop)
+      for(const [i,n] of ['left','right','top','bottom'].entries())wrap.querySelectorAll('input')[i].value=+(crop[n]*100).toFixed(4)
+    }
+    for(const [key,label] of [['x','水平取景'],['y','垂直取景'],['zoom','放大取景']]){
+      const slider=field(ed,label,'range',pose[key],v=>position(key,v),{min:key==='zoom'?1:0,max:key==='zoom'?Math.max(6,pose.zoom):1,step:.001})
+      slider.onchange=edit
+    }
+    action(ed,'恢复完整原图',()=>mutate(()=>{delete t.crop;t.fit='contain'}),'full ghost')
+    help('上下左右分别按原图百分比裁剪。拖动取景滑块可等比平移和缩放。')
+  }else if(!t.fit||t.fit==='cover') for(const [k,name] of [['focusX','水平焦点'],['focusY','垂直焦点']]){
+    field(ed,name,'range',t[k]??.5,v=>t[k]=v,{min:0,max:1,step:.01})
+  }
+  const details=node('details',ed)
+  node('summary',details,'全景分镜')
+  const form=row(details)
+  const total=field(form,'镜头数','number',4,null,{min:2,max:30,step:1})
+  const direction=field(form,'推移方向','select','rtl',null,{values:{rtl:'从右向左',ltr:'从左向右',down:'自上而下',up:'自下而上',push:'逐渐放大'}})
+  const duration=field(details,'切换时长（毫秒）','number',1600,null,{min:100,max:60000,step:50})
+  action(details,'在本页后生成分镜',async()=>{
+    const count=+total.value,dir=direction.value
+    if(!Number.isInteger(count)||count<2||count>30||!duration.checkValidity()||!duration.value)throw Error('请检查镜头数与切换时长')
+    const views=Array.from({length:count},(_,i)=>{
+      const f=i/(count-1)
+      return ({rtl:{x:1-f},ltr:{x:f},up:{y:1-f},down:{y:f},push:{zoom:1+f*1.5}})[dir]
+    })
+    const slides=await panorama(t,views,{project,duration:+duration.value})
+    if(layerRef(t.id)?.l!==t)return
+    if(slides[0].layers[0].crop.left===slides.at(-1).layers[0].crop.left&&slides[0].layers[0].crop.top===slides.at(-1).layers[0].crop.top)throw Error('该方向没有可平移的空间，请选择另一方向或逐渐放大')
+    remember()
+    if(t.src.startsWith('data:')){
+      const name=uid()
+      project.assets??={}
+      project.assets[name]=t.src
+      t.src=name
+      for(const s of slides)s.layers[0].src=name
+    }
+    project.slides.splice(current+1,0,...slides)
+    go(current+1,true)
+  },'full accent')
+  help('使用完整原图生成铺满画面的幻灯片，自动设置平滑切换。可一次撤销。',details)
+}
+const ed=$('editor')
+let exporting=false,reviewTicket=0
+function heading(title,parent=ed){return node('h3',parent,title)}
+function help(message,parent=ed){return node('p',parent,message)}
+function addStroke(t){
+  node('hr',ed)
+  const title=row()
+  node('b',title,'描边')
+  if(t.type!=='line') action(title,t.stroke?'移除':'添加',()=>mutate(()=>{
+    if(t.stroke) delete t.stroke
+    else t.stroke={width:2,color:'#6554DC'}
+  }))
+  if(!t.stroke) return
+  const s=t.stroke,r=row()
+  if(!s.gradient) field(r,'颜色','color',s.color||'#000000',v=>s.color=v)
+  numeric(r,'不透明度',s,'opacity',s.opacity??1,0,1)
+  numeric(r,'粗细',s,'width',s.width,0)
+  field(ed,'描边填充','select',s.gradient?s.gradient.type||'linear':'solid',v=>{
+    if(v==='solid'){s.color=gradientStops(s.gradient)[0].color;delete s.gradient}
+    else{s.gradient??={angle:100,colors:[s.color||'#6855DF','#E82C77']};s.gradient.type=v}
+  },{values:{solid:'纯色',linear:'线性渐变',radial:'径向渐变'},rebuild:true})
+  if(s.gradient) editGradient(s.gradient,'描边')
+  selectControl(ed,'线型',s,'dash',{solid:'实线',dash:'虚线',dot:'点线'},'solid')
+}
+function fills(t){
+  const g=t.gradient
+  const options={solid:'纯色',linear:'线性渐变',radial:'径向渐变'}
+  function setPicture(src){
+    t.pictureFill=src;delete t.gradient
+    if(t.fillOpacity===0)t.fillOpacity=1
+  }
+  if(t.pictureFill)options.picture='图片'
+  field(ed,t.type==='text'?'文字填充':'填充','select',t.pictureFill?'picture':g?.type||(g?'linear':'solid'),v=>{
+    if(v==='picture')return
+    delete t.pictureFill
+    if(v==='solid'){if(g)t.color=gradientStops(g)[0].color;delete t.gradient}
+    else{t.gradient??={angle:115,colors:[t.color||'#675ADC','#4CE0E0']};t.gradient.type=v}
+  },{values:options,rebuild:true})
+  if(!g&&!t.pictureFill) colorControl(ed,'颜色',t,'color','#202128')
+  if(g) editGradient(g)
+  const assets=Object.keys(project.assets||{}).filter(key=>validPhoto(key,project))
+  if(assets.length){
+    field(ed,'项目图片填充','select',assets.includes(t.pictureFill)?t.pictureFill:'',v=>{
+      if(v)setPicture(v)
+    },{values:Object.fromEntries([['','选择图片…'],...assets.map(key=>[key,key])]),rebuild:true})
+  }
+  action(ed,t.pictureFill?'更换填充图片':'用本地图片填充',()=>chooseFile('image/png,image/jpeg,image/webp',async file=>{
+    const src=await readURL(file)
+    if(!validPhoto(src)||!await getImage(src).promise)throw Error('请选择有效的本地图片')
+    if(layerRef(t.id)?.l!==t)return
+    mutate(()=>{
+      project.assets??={}
+      let key=Object.keys(project.assets).find(k=>project.assets[k]===src)
+      if(!key){
+        key=file.name&&!(file.name in project.assets)?file.name:uid()
+        project.assets[key]=src
+      }
+      setPicture(key)
+    })
+  }),'full ghost')
+  if(t.pictureFill&&t.type==='text'){
+    help('部分阅读器忽略普通文字的图片填充。可选「拉伸」艺术字，或用外观优先模式局部转图。')
+    if(!t.warp&&!vertical(t)&&!t.textPath)action(ed,'转为拉伸艺术字',()=>mutate(()=>t.warp='textPlain'),'full ghost')
+  }
+}
+function editGradient(g,prefix=''){
+    if(g.type==='radial'){
+      const pos=row()
+      numeric(pos,'中心 X',g,'cx',g.cx??.5,0,1);numeric(pos,'中心 Y',g,'cy',g.cy??.5,0,1)
+    }else numeric(ed,'渐变角度',g,'angle',g.angle??180)
+    const stops=gradientStops(g)
+    function storeStops(){g.stops=stops;delete g.colors}
+    stops.forEach((stop,i)=>{
+      const r=row()
+      const color=field(r,'色标 '+(i+1),'color',stop.color,v=>{stop.color=v;storeStops()})
+      color.setAttribute('aria-label',prefix+'渐变色 '+(i+1))
+      field(r,'位置 %','number',Math.round(stop.at*100),v=>{stop.at=v/100;storeStops()},{min:0,max:100})
+      field(r,'不透明 %','number',Math.round((stop.opacity??1)*100),v=>{stop.opacity=v/100;storeStops()},{min:0,max:100})
+      if(stops.length>2) action(r,'−',()=>mutate(()=>{stops.splice(i,1);storeStops()})).style.flex='0 0 24px'
+    })
+    action(ed,'添加色标',()=>mutate(()=>{
+      let j=1
+      for(let i=1;i<stops.length;i++) if(stops[i].at-stops[i-1].at>stops[j].at-stops[j-1].at) j=i
+      stops.splice(j,0,{at:(stops[j].at+stops[j-1].at)/2,color:'#FFFFFF'})
+      storeStops()
+    }),'full ghost')
+}
+function editWordArt(t){
+  const r=row()
+  field(r,'艺术字样式','select','',v=>applyWordArt(t,v==='reset'?'':v),{values:{'':'选择预设',reset:'清除效果',...wordArtNames},rebuild:true})
+  field(r,'文字变形','select',t.textPath?'path':t.warp||'',v=>{
+    delete t.warp;delete t.textPath
+    if(v==='path'){
+      const h=t.h,w=t.w
+      t.textPath={d:'M '+w*.08+' '+h*.62+' Q '+w*.5+' '+(-h*.25)+' '+w*.92+' '+h*.62}
+    }else if(v) t.warp=v
+  },{values:{'':'无',...warpNames,path:'沿路径排字'},rebuild:true})
+  if(t.textPath){
+    const c=t.textPath
+    field(ed,'文字路径 d','textarea',c.d,v=>c.d=v)
+    const pos=row()
+    numeric(pos,'起点比例',c,'start',c.start??0,0,1);numeric(pos,'终点比例',c,'end',c.end??1,0,1)
+    selectControl(ed,'排布方式',c,'fit',{distribute:'沿全程分布',natural:'按字宽排布'},'distribute')
+    action(ed,c.upright?'顺着曲线旋转':'保持文字直立',()=>mutate(()=>c.upright=!c.upright),'full ghost')
+    help('在映页里可整句修改，导出为逐字可编辑的 PowerPoint 组合。')
+  }else if(t.warp) help('拖动文字框调整字形。导出时使用 PowerPoint 原生变形，字形可能略有变化。')
+  const tools=row(ed,'tools')
+  for(const [key,label,value] of [['glow','发光',{color:'#13CAF7',radius:16,opacity:.9}],['reflection','倒影',{distance:2,length:.65,blur:1,opacity:.45}]]){
+    action(tools,(t[key]?'移除':'添加')+label,()=>mutate(()=>{
+      if(t[key]) delete t[key]
+      else t[key]=value
+    }),t[key]?'active':'ghost')
+  }
+  if(t.glow){
+    const p=row(),g=t.glow
+    field(p,'发光颜色','color',g.color,v=>g.color=v)
+    numeric(p,'半径',g,'radius',g.radius,.01)
+    numeric(p,'不透明度',g,'opacity',g.opacity??1,0,1)
+  }
+  if(t.reflection){
+    const p=row(ed,'numbers'),r=t.reflection
+    numeric(p,'倒影间距',r,'distance',r.distance??0,0)
+    numeric(p,'覆盖比例',r,'length',r.length??.6,.01,1)
+    numeric(p,'模糊',r,'blur',r.blur??0,0)
+    numeric(p,'不透明度',r,'opacity',r.opacity??.5,0,1)
+  }
+}
+function effectsPanel(t){
+  node('hr',ed)
+  const title=row()
+  node('b',title,'外阴影')
+  action(title,t.shadow?'移除':'添加',()=>mutate(()=>{
+    if(t.shadow) delete t.shadow
+    else t.shadow={x:0,y:8,blur:24,opacity:.24,color:'#18182C'}
+  }))
+  if(t.shadow){
+    const r=row(ed,'numbers'),s=t.shadow
+    numeric(r,'水平',s,'x',s.x);numeric(r,'垂直',s,'y',s.y)
+    numeric(r,'柔化',s,'blur',s.blur,0);numeric(r,'不透明度',s,'opacity',s.opacity??1,0,1)
+    colorControl(ed,'阴影颜色',s,'color','#18182C')
+  }
+  const filters=row(ed,'numbers')
+  numeric(filters,'模糊',t,'blur',t.blur||0,0)
+  numeric(filters,'背景模糊',t,'backdrop',t.backdrop||0,0)
+  selectControl(ed,'混合模式',t,'blend',{normal:'正常',multiply:'正片叠底',screen:'滤色',overlay:'叠加',lighten:'变亮',darken:'变暗',difference:'差值'},'normal')
+}
+function stackEditor(t){
+  const ids=new Set()
+  if(t)walk([t],item=>ids.add(item.id))
+  const stacks=stacksOnPage(activePage,current).filter(s=>!t||s.ids.some(id=>ids.has(id)))
+  if(!stacks.length)return
+  const details=node('details',ed)
+  node('summary',details,'联动改字 · '+stacks.length+' 组')
+  help('一起修改同组重叠的相同文字。每层的颜色和动画会保留。',details)
+  for(const s of stacks){
+    const at=stacks.some(g=>g!==s&&g.text===s.text)?' · 左上角 ('+Math.round(s.box.x)+', '+Math.round(s.box.y)+')':''
+    const label=s.text.slice(0,28)+' · '+s.ids.length+' 层'+at
+    if(!s.editable){help(label+' 含锁定、母版或混排文字，请逐层处理。',details);continue}
+    const fieldBox=field(details,label,'text',s.text,null)
+    fieldBox.setAttribute('aria-label','联动改字 '+s.text+at)
+    const button=action(details,'替换这 '+s.ids.length+' 层',()=>{
+      if(fieldBox.value===s.text)return
+      const index=current
+      const live=textStacks(project,index).find(g=>g.ids.includes(s.ids[0]))
+      if(live?.text!==s.text||JSON.stringify(live.ids)!==JSON.stringify(s.ids))throw Error('图层已变化，请重新选择')
+      const next=replaceStack(project,index,s.ids[0],fieldBox.value)
+      loadProject(next,index)
+      if(t&&layerRef(t.id))choose(t.id)
+      notify('已同时修改 '+s.ids.length+' 层文字，可撤销。')
+    },'full ghost')
+    button.title=s.ids.join('、')
+  }
+}
+function editText(t){
+  stackEditor(t)
+  if(t.runs){
+    field(ed,'富文本片段','textarea',JSON.stringify(t.runs,null,2),v=>{
+      try{
+        const r=JSON.parse(v)
+        if(Array.isArray(r)&&r.every(i=>typeof i?.text==='string')){t.runs=r;t.text=r.map(i=>i.text).join('')}
+      }catch{}
+    },{rows:6})
+    action(ed,'转为统一样式',()=>mutate(()=>{t.text=t.runs.map(i=>i.text).join('');delete t.runs}),'full ghost')
+  }else{
+    const value=field(ed,'文字','textarea',t.text,v=>t.text=v)
+    action(ed,'为选中文字设置强调色',()=>{
+      const a=value.selectionStart,b=value.selectionEnd
+      if(a===b) return notify('请先在文字框中选中一段文字')
+      mutate(()=>{t.runs=[{text:t.text.slice(0,a)},{text:t.text.slice(a,b),color:'#7056E9',bold:true},{text:t.text.slice(b)}].filter(r=>r.text)})
+    },'full ghost')
+  }
+  const r=row()
+  const family=field(r,'字体','text',t.font||font,v=>t.font=v||font,{list:'families'})
+  family.parentElement.style.flex='2'
+  numeric(r,'字号',t,'size',t.size||32,1,2000)
+  const tools=row(ed,'tools')
+  for(const [key,name] of [['bold','粗体'],['italic','斜体'],['underline','下划线']]){
+    action(tools,name,()=>mutate(()=>t[key]=!t[key]),t[key]?'active':'ghost')
+  }
+  const typ=row()
+  numeric(typ,'行距',t,'leading',t.leading||(t.size||32)*1.32,1)
+  numeric(typ,'字距',t,'spacing',t.spacing||0,-100)
+  const al=row()
+  selectControl(al,'水平',t,'align',{left:'左对齐',center:'居中',right:'右对齐'},t.writingMode==='vertical-rl'?'right':'left')
+  selectControl(al,'垂直',t,'valign',{top:'顶部',middle:'居中',bottom:'底部'},'top')
+  field(ed,'排版方向','select',t.writingMode||'horizontal-tb',v=>{
+    t.writingMode=v
+    if(vertical(t)){
+      delete t.warp;delete t.textPath
+      if(t.align!=='center')t.align=v==='vertical-rl'?'right':'left'
+    }
+  },{values:{'horizontal-tb':'横排','vertical-rl':'竖排 · 从右向左','vertical-lr':'竖排 · 从左向右'},rebuild:true})
+  if(!vertical(t)) editWordArt(t)
+  else help('换行可另起一列，行距控制列间距。导出使用原生东亚竖排，左起列会反序写入。')
+  fills(t)
+  field(ed,'填充不透明度 %','number',Math.round((t.fillOpacity??1)*100),v=>t.fillOpacity=v/100,{min:0,max:100})
+}
+function editData(t){
+  const chart=t.type==='chart',view=byId(activePage.layers,t.id)||t
+  if(chart){
+    field(ed,'图表类型','select',t.chartType||'bar',v=>{
+      const data=t.data.map(([x,...y])=>[v==='scatter'&&String(x).trim()?Number(x):String(x),...y])
+      if(v==='scatter'&&data.some(d=>!Number.isFinite(d[0])))throw Error('切换为散点图前，请将数据第一列改为数字')
+      validateChart({...view,chartType:v,data})
+      t.data=data;t.chartType=v
+    },{values:{bar:'柱状图',horizontal:'横向条形图',line:'折线图',pie:'饼图',scatter:'散点图'},rebuild:true})
+  }else selectControl(ed,'表格样式',t,'tableStyle',{banded:'隔行底色',threeLine:'学术三线表'},'banded',true)
+  const dataset=chart&&t.series?[['类别',...t.series],...t.data]:chart?t.data:t.rows
+  const input=field(ed,'数据 · 逗号或制表符分隔','textarea',dataText(dataset),null,{rows:5})
+  const status=help(chart?'可从电子表格粘贴。可选首行写系列名，首列写类别。百分数会转换成小数。':'首行为表头。粘贴包含逗号的单元格时请加双引号。')
+  if(t.chartType==='scatter')status.textContent='第一列填写 X 坐标，后面每列填写一组 Y 值。首行可写系列名。'
+  const normal=status.textContent,key=uid()
+  let redraw=false
+  function update(value){
+    const parsed=parseData(value,{chart})
+    if(chart){
+      const next={...t,series:undefined,...parsed}
+      if(t.scatterLines)next.scatterLines=t.scatterLines.filter(i=>i<parsed.data[0].length-1)
+      validateChart(next)
+      if(t.scatterLines)t.scatterLines=next.scatterLines
+      if(t.data[0].length!==parsed.data[0].length||t.data.length!==parsed.data.length||JSON.stringify(t.series)!==JSON.stringify(parsed.series)||parsed.percent&&!t.percent)redraw=true
+      if(!parsed.series)delete t.series
+    }else{
+      if(t.rows[0].length!==parsed.rows[0].length){
+        delete t.colWidths;delete t.colAlign;redraw=true
+      }
+      if(t.rows.length!==parsed.rows.length){delete t.rowHeights;redraw=true}
+    }
+    Object.assign(t,parsed)
+  }
+  input.oninput=()=>{
+    try{
+      remember(key)
+      update(input.value)
+      status.className=''
+      status.textContent=normal
+      draw()
+    }catch(e){status.className='warning';status.textContent=e.message+'，保留上一次有效数据。'}
+  }
+  input.onchange=()=>{if(redraw&&status.className!=='warning')edit()}
+  action(ed,'从 CSV 或 TSV 读取',()=>chooseFile('.csv,.tsv,.txt',async f=>{
+    const source=await f.text()
+    if(layerRef(t.id)?.l!==t)return
+    remember();update(source);refresh(true)
+  }),'full ghost')
+  const style=row(ed,'numbers')
+  numeric(style,'字号',t,'size',t.size||22,1)
+  field(style,'字体','text',view.font||font,v=>{if(validFont(v))t.font=v})
+  if(chart){
+    function toggle(parent,name,k,initial,rebuild=false){
+      field(parent,name,'select',String(initial),v=>t[k]=v==='true',{values:{true:'显示',false:'隐藏'},rebuild})
+    }
+    const labels=row(ed,'numbers')
+    toggle(labels,'数值标签','labels',showValues(t))
+    toggle(labels,'图例','legend',showLegend(t),true)
+    if(showLegend(t))selectControl(ed,'图例位置',t,'legendPosition',{top:'上方',bottom:'下方'},'bottom')
+    const format=row(ed,'numbers')
+    field(format,'数字格式','select',t.percent?'percent':'value',v=>t.percent=v==='percent',{values:{value:'数值',percent:'百分比'}})
+    const values={'':'自动',...Object.fromEntries(Array.from({length:7},(_,i)=>[i,i+' 位']))}
+    field(format,'小数精度','select',t.decimals??'',v=>{if(v==='')delete t.decimals;else t.decimals=+v},{values})
+    if(t.chartType!=='pie'){
+      toggle(ed,'数轴与网格线','axis',showAxis(t),true)
+      if(showAxis(t)||t.min!=null||t.max!=null||t.step!=null){
+        const range=row(ed,'numbers')
+        const axes=t.chartType==='scatter'?[['xMin','横轴下限'],['xMax','横轴上限'],['xStep','横轴间距'],['min','纵轴下限'],['max','纵轴上限'],['step','纵轴间距']]:
+          [['min','下限'],['max','上限'],['step','刻度间距']]
+        for(const [k,name] of axes){
+          const input=field(range,name,'number',t[k],null,{step:'any',placeholder:'自动'})
+          input.onchange=()=>{
+            const copy={...t}
+            if(input.value==='')delete copy[k]
+            else copy[k]=input.valueAsNumber
+            try{
+              validateChart(copy)
+              remember()
+              if(copy[k]==null)delete t[k]
+              else t[k]=copy[k]
+              draw()
+            }catch(e){input.value=t[k]??'';notify(e)}
+          }
+        }
+        action(range,'自动范围',()=>mutate(()=>{for(const [k] of axes)delete t[k]}))
+        colorControl(ed,'网格线',t,'gridColor','#DBE0E8')
+      }
+    }
+    if(t.chartType==='scatter'){
+      help('第一列是横坐标，各数值列共享横坐标。可分别显示散点或连线。')
+      numeric(ed,'点直径',t,'pointSize',t.pointSize??8,3,96)
+      for(const [i,name] of chartSeries(t).entries()){
+        field(ed,name,'select',t.scatterLines?.includes(i)?'line':'points',v=>{
+          const ids=new Set(t.scatterLines||[])
+          if(v==='line')ids.add(i)
+          else ids.delete(i)
+          t.scatterLines=[...ids]
+        },{values:{points:'散点',line:'连线'}}).setAttribute('aria-label','连线方式 '+name)
+      }
+    }
+    colorControl(ed,'图表文字',t,'ink','#242638')
+    const colors=t.chartType==='pie'?t.data.map(r=>r[0]):chartSeries(t)
+    for(const [j,name] of colors.entries()){
+      const value=palette(view,j)||'#6052DB'
+      const box=row(ed,'mini')
+      node('span',box,name)
+      const c=field(box,'','color',value,v=>{
+        t.palette=colors.map((_,i)=>i===j?v:palette(t,i))
+      })
+      c.setAttribute('aria-label','系列颜色 '+(j+1))
+    }
+  }else{
+    const plain=t.tableStyle==='threeLine'
+    colorControl(ed,plain?'表线颜色':'标题底色',t,'accent',plain?view.color:'#5447CC')
+    colorControl(ed,'标题文字',t,'headerColor',plain?view.color:'#FFFFFF')
+    colorControl(ed,'正文颜色',t,'color','#202128')
+    colorControl(ed,'表格底色',t,'paper','#FFFFFF')
+    if(!plain)colorControl(ed,'隔行底色',t,'stripe','#F3F4F8')
+    if(plain)numeric(ed,'主线宽度',t,'ruleWidth',t.ruleWidth||Math.max(1.5,t.size*.095),.01)
+    numeric(ed,'左右内边距',t,'padding',t.padding??12,0)
+    const n=t.rows[0].length
+    const weight=field(ed,'各列宽度比例','text',(t.colWidths||Array(n).fill(1)).map(v=>+v.toFixed(3)).join(', '),null)
+    weight.onchange=()=>{
+      const nums=weight.value.trim().split(/[\s,，]+/).map(Number)
+      if(nums.length!==n||!nums.every(positive)){notify('需填写 '+n+' 个正数');return}
+      remember();t.colWidths=nums;draw()
+    }
+    const columns=row(ed,'numbers')
+    for(let j=0;j<n;j++)field(columns,'第 '+(j+1)+' 列','select',t.colAlign?.[j]||'left',v=>{
+      t.colAlign??=Array(n).fill('left')
+      t.colAlign[j]=v
+    },{values:{left:'左对齐',center:'居中',right:'右对齐'}})
+    if(t.rowHeights)action(ed,'均分行高',()=>mutate(()=>delete t.rowHeights),'full ghost')
+  }
+}
+function editLayer(t){
+  const refs=selectedRefs()
+  const multiple=refs.length>1
+  heading(multiple?'已选 '+refs.length+' 个对象':typeNames[t.type]||'对象')
+  const tools=row(ed,'tools')
+  if(multiple) action(tools,'组合',groupSelection)
+  else if(t.type==='group') action(tools,'拆组',ungroupSelection)
+  else action(tools,t.locked?'解锁':'锁定',()=>mutate(()=>t.locked=!t.locked))
+  action(tools,'复制',duplicateLayers)
+  action(tools,'删除',removeLayers)
+  if(multiple){
+    const align=row(ed,'tools')
+    for(const [name,key] of [['左对齐','left'],['水平居中','center'],['右对齐','right'],['顶对齐','top'],['垂直居中','middle'],['底对齐','bottom']]) action(align,name,()=>alignSelection(key))
+    return
+  }
+  if(t.locked){
+    help('已锁定。可在图层面板解锁对象。')
+    return
+  }
+  if(t.type==='use'){
+    help('这是复用组件，修改组件定义会影响所有实例。')
+    action(ed,'展开为独立组合',()=>mutate(()=>{
+      const compiled=byId(activePage.layers,t.id)
+      Object.assign(t,editable(compiled));delete t.component
+    }),'full ghost')
+    return
+  }
+  const pos=row(ed,'numbers')
+  for(const [k,name] of [['x','X'],['y','Y'],['w','宽度'],['h','高度']]){
+    const input=numeric(pos,name,t,k,t[k],(k==='w'||k==='h') ? 0.01 : undefined)
+    if(t.type==='group'&&(k==='w'||k==='h')){
+      const initial=t[k],change=input.oninput
+      input.oninput=event=>{t[k==='w'?'viewW':'viewH']??=initial;change(event)}
+    }
+  }
+  numeric(pos,'旋转 °',t,'rotate',t.rotate||0)
+  field(pos,'不透明度 %','number',Math.round((t.opacity??1)*100),v=>t.opacity=v/100,{min:0,max:100})
+  const row2=row()
+  action(row2,'向前一层',()=>shiftLayer(1))
+  action(row2,'向后一层',()=>shiftLayer(-1))
+  node('hr',ed)
+  if(t.type==='text') editText(t)
+  if(t.type==='image') editPicture(t)
+  if(t.type==='media'){
+    field(ed,'媒体播放','select',t.autoplay?'auto':'click',v=>t.autoplay=v==='auto',{values:{click:'单击播放',auto:'切页后自动播放'},rebuild:true})
+    numeric(ed,'媒体音量',t,'volume',t.volume??.8,0,1)
+    if(t.autoplay) numeric(ed,'起播延迟（毫秒）',t,'mediaDelay',t.mediaDelay??0,0,3600000)
+    if(t.src.startsWith('data:audio')){
+      action(ed,'从声音生成波形',async()=>{
+        const {layer,duration}=await waveform(t.src)
+        addLayer(layer)
+        notify('音频长 '+duration+' 毫秒，波形可在画布中单独编辑。')
+      },'full ghost')
+    }
+    help('单击播放的媒体在时间轴中显示封面。自动播放的媒体可以随视频导出。')
+  }
+  if(t.type==='model3d'){
+    action(ed,'调整 3D 姿态',()=>adjustPose(t),'full accent')
+    action(ed,'替换 GLB 模型',()=>uploadModel(t),'full ghost')
+    if(!refs[0].parent)action(ed,'复制本页并旋转 90°',()=>nextPose(t),'full ghost')
+    help('映页放映时可拖动模型。相邻页中同一模型使用相同平滑切换名称，可以在两种姿态之间转动。')
+  }
+  if(t.type==='group'){
+    stackEditor(t)
+    help('组合内有 '+t.children.length+' 个对象，可在图层中选择子对象。')
+    action(ed,'查看图层',()=>{panel='layers';edit()},'full ghost')
+  }
+  if(t.type==='chart'||t.type==='table')editData(t)
+  if(t.type==='formula'){
+    field(ed,'公式','textarea',t.formula,v=>t.formula=v)
+    help('支持上下标、分式和根式，例如 x^2、\\frac{a}{b}、\\sqrt{x}。')
+    numeric(ed,'字号',t,'size',t.size||42,1)
+    colorControl(ed,'颜色',t,'color','#202128')
+  }
+  if(t.type==='path') field(ed,'SVG 路径 d','textarea',t.d,v=>t.d=v)
+  if(['rect','ellipse','path'].includes(t.type)){
+    fills(t)
+    field(ed,'填充不透明度 %','number',Math.round((t.fillOpacity??1)*100),v=>t.fillOpacity=v/100,{min:0,max:100})
+  }
+  if(['rect','image'].includes(t.type)) numeric(ed,'圆角',t,'radius',t.radius||0,0)
+  if(t.type==='line'){
+    const list=Object.fromEntries([['','手动'],...refs[0].list.filter(l=>l!==t).map(l=>[l.id,layerTitle(l)])])
+    selectControl(ed,'起点',t,'from',list,'')
+    selectControl(ed,'终点',t,'to',list,'')
+    action(ed,t.arrow===false?'添加箭头':'移除箭头',()=>mutate(()=>t.arrow=t.arrow===false))
+  }
+  if(['line','rect','ellipse','path','text','image'].includes(t.type)) addStroke(t)
+  if(!['table','chart','model3d','media'].includes(t.type)) effectsPanel(t)
+  if(t.type!=='media'){
+    if(t.type!=='model3d'){
+      const compiled=byId(activePage.layers,t.id)
+      const values={'':'跟随全稿',native:'保留可编辑对象'}
+      if(!compiled||!preserveChildren(compiled))values.image='只把该对象转为图片'
+      field(ed,'此对象的 PPTX 导出方式','select',t.exportAs||'',v=>{
+        if(v)t.exportAs=v
+        else delete t.exportAs
+      },{values,rebuild:true})
+      if(t.exportAs==='image')help('工程内仍可编辑。PPTX 中将以单张图片显示，保留对象自身的跳转和动画。')
+      if(t.exportAs==='native')help('优先保留原生对象，遇到透视、模糊背景等效果可能需要近似处理。')
+    }
+    const values=Object.fromEntries([['','无'],...project.slides.map((s,i)=>[s.id,(i+1)+' · '+(s.title||'幻灯片')])])
+    field(ed,'放映时跳转到','select',t.jump||'',v=>{
+      if(v){t.jump=v;delete t.href}
+      else delete t.jump
+    },{values,rebuild:true})
+    const origin=node('details',ed)
+    node('summary',origin,t.href?'资料链接 · '+new URL(t.href).hostname:'资料链接')
+    const link=field(origin,'HTTPS 网址','url',t.href||'',null,{placeholder:'https://…'})
+    const bar=row(origin,'tools')
+    action(bar,'应用链接',()=>{
+      const url=sourceLink(link.value.trim())
+      if(!url)throw Error('请输入完整的 HTTPS 网址')
+      mutate(()=>{delete t.jump;t.href=url})
+    })
+    if(t.href)action(bar,'移除链接',()=>mutate(()=>delete t.href))
+    help('放映时点按对象才会打开外部网页。应用后替换已有的页内跳转。',origin)
+  }
+  field(ed,'对象名称','text',t.name||'',v=>t.name=v)
+  if(!refs[0].parent&&!t.from&&!t.to&&t.type!=='use'){
+    action(ed,'移到共享母版',()=>mutate(()=>{
+      const [shared]=newLayers([t])
+      project.master??=[]
+      project.master.push(shared)
+      refs[0].list.splice(refs[0].list.indexOf(t),1)
+      slideNow().master=true
+      chosen=[]
+    },true),'full ghost')
+  }
+  help('对象 ID  '+t.id)
+}
+function editPage(s){
+  heading('页面设置')
+  if(s.type==='canvas')stackEditor()
+  if(project.master?.length){
+    help('共享母版有 '+project.master.length+' 个对象，默认在每页底层显示。')
+    const actions=row()
+    action(actions,s.master===false?'显示母版':'隐藏母版',()=>mutate(()=>s.master=s.master===false))
+    action(actions,'编辑母版',()=>editMaster())
+  }
+  if(s.type==='canvas'){
+    colorControl(ed,'画布背景',s,'bg','#FFFFFF')
+    field(ed,'页面名称','text',s.title,v=>s.title=v,{placeholder:'未命名页面'})
+    const layers=row()
+    action(layers,'查看 '+s.layers.length+' 个图层',()=>{panel='layers';edit()})
+    node('hr',ed)
+    heading('页面对象')
+    for(const t of s.layers.slice().reverse().slice(0,7)){
+      const r=row(ed,'layer')
+      const b=action(r,'',()=>choose(t.id),'')
+      b.append(icon(iconFor(t)))
+      node('span',b,layerTitle(t))
+    }
+    if(s.layers.length>7) action(ed,'全部图层',()=>{panel='layers';edit()},'full ghost')
+    if(!s.layers.length) help('选择上方工具添加内容，或打开 AI 设计导入 HTML 和 JSON。')
+    node('hr',ed)
+    help('单击选择，双击修改文字。按住 Shift 多选，按住 Alt 选择组内对象。')
+    return
+  }
+  if(s.type==='html'){
+    field(ed,'网页源码','textarea',s.html,v=>s.html=v,{class:'code'})
+    help('编辑源码会实时排版。转为自由画布后可逐层修改，撤销可恢复源码。')
+  }else{
+    field(ed,'全局主题','select',project.theme||'pine',v=>project.theme=v,{values:Object.fromEntries(Object.entries(styles).map(([key,r])=>[key,r[0]])),all:true})
+    const values=Object.fromEntries(Object.entries(kinds).filter(([k])=>!['html','canvas'].includes(k)))
+    field(ed,'版式','select',s.type||'auto',v=>{
+      if(v==='chart'&&s.image||s.data&&!['chart','auto'].includes(v)){
+        if(!confirm('更改版式会移除不兼容的配图或数据，继续吗？')) return
+      }
+      s.type=v
+      if(v==='chart'){delete s.image;s.data??=[['类别一',10],['类别二',20]]}
+      else if(v!=='auto') delete s.data
+    },{values,rebuild:true})
+    field(ed,'标题','text',s.title,v=>s.title=v)
+    field(ed,'正文或副标题','textarea',s.body,v=>s.body=v,{rows:4})
+    if(typeOf(s,current)==='chart'){
+      field(ed,'数据 · 每行填写类别和数值','textarea',s.data?.map(d=>d.join(', ')).join('\n'),v=>{
+        s.data=v.split('\n').map(d=>{const a=d.split(/[,，]/);return [a[0].trim(),a.length===2&&a[1].trim()?Number(a[1]):NaN]})
+      },{rows:5})
+    }else{
+      const r=row()
+      action(r,s.image?'替换图片':'上传图片',()=>chooseFile('image/png,image/jpeg,image/webp',async f=>{
+        const data=await readURL(f)
+        if(!validPhoto(data)||!await getImage(data).promise) throw Error('图片无效')
+        mutate(()=>s.image=data)
+      }))
+      if(s.image) action(r,'移除图片',()=>mutate(()=>delete s.image))
+    }
+  }
+  action(ed,'转为自由画布',()=>{const page=asCanvas(s);mutate(()=>project.slides[current]=page)},'full ghost')
+}
+function iconFor(t){return ({path:'vector',chart:'chart',group:'grid',media:'play',model3d:'cube',formula:'math'})[t.type]||t.type}
+function layersPanel(s){
+  heading('图层')
+  if(s.type!=='canvas'){
+    help('当前页面由源码或自动排版生成。切换为自由画布即可编辑单个对象。')
+    action(ed,'转为自由画布',()=>{const page=asCanvas(s);mutate(()=>project.slides[current]=page)},'full ghost')
+    return
+  }
+  const tools=row(ed,'tools')
+  action(tools,'上移',()=>shiftLayer(1))
+  action(tools,'下移',()=>shiftLayer(-1))
+  action(tools,chosen.length>1?'组合':'属性',()=>{if(chosen.length>1) groupSelection();panel='design';edit()})
+  let n=0
+  function add(list,depth){
+    for(const t of list.slice().reverse()){
+      n++
+      const r=row(ed,'layer'+(chosen.includes(t.id)?' active':''))
+      r.style.paddingLeft=Math.min(depth*10,42)+'px'
+      const b=action(r,'',evt=>choose(t.id,evt.shiftKey),'')
+      b.append(icon(iconFor(t)))
+      node('span',b,layerTitle(t))
+      b.title=layerTitle(t)+' · '+t.id
+      for(const [k,title,on,off] of [['hidden','显示图层','hide','eye'],['locked','锁定图层','lock','unlock']]){
+        const btn=action(r,'',()=>mutate(()=>t[k]=!t[k]),'')
+        btn.append(icon(t[k]?on:off))
+        btn.setAttribute('aria-label',title);btn.title=title;btn.style.flex='none'
+      }
+      if(t.children) add(t.children,depth+1)
+    }
+  }
+  add(s.layers,0)
+  if(!n) help('此页还没有对象')
+}
+function motionPanel(s){
+  heading('页面切换')
+  selectControl(ed,'切换方式',s,'transition',{none:'无',fade:'淡化',morph:'平滑 Morph',push:'推进',wipe:'擦除'},'none',true)
+  if(s.transition&&s.transition!=='none'){
+    numeric(ed,'持续时间（毫秒）',s,'duration',s.duration||700,1,3600000)
+    if(['wipe','push'].includes(s.transition))selectControl(ed,'切换方向',s,'direction',directionNames,directionOf(s))
+  }
+  field(ed,'换页方式','select',s.advance!=null?'auto':'manual',v=>{
+    if(v==='auto') s.advance=1500
+    else delete s.advance
+  },{values:{manual:'手动',auto:'自动换页'},rebuild:true})
+  if(s.advance!=null){
+    numeric(ed,'动效结束后等待（毫秒）',s,'advance',s.advance,0,3600000)
+    if(timeline(activePage).steps) help('本页含单击触发项。自动放映可选“与上一项同时”或“上一项之后”。')
+  }
+  action(ed,'应用到全部页面',()=>mutate(()=>project.slides.forEach(item=>{item.transition=s.transition;item.duration=s.duration;item.advance=s.advance;item.direction=s.direction})),'full ghost')
+  node('hr',ed)
+  const t=selectedRefs()[0]?.l
+  heading('对象动效')
+  if(t){
+    help(layerTitle(t))
+    const effects=layerEffects(t),index=effectIndex(t),a=effects[index]
+    if(effects.length>1){
+      const box=node('label',ed,'当前效果')
+      const select=node('select',box)
+      effects.forEach((e,i)=>select.add(new Option((i+1)+'　'+motionLabels[e.type],i)))
+      select.value=index
+      select.onchange=()=>{motionFocus={id:t.id,index:Number(select.value)};edit();markSelection()}
+    }
+    field(ed,'动画效果','select',a?.type||'none',v=>{
+      if(v==='none') effects.splice(index,1)
+      else effects[index]={duration:a?.duration??500,trigger:a?.trigger||'click',delay:a?.delay,order:a?.order,type:v}
+      storeEffects(t,effects)
+    },{values:{none:a?'移除此效果':'无',...motionLabels},rebuild:true})
+    if(a){
+      if(a.type==='scale') numeric(ed,'缩放倍数',a,'factor',a.factor??1.3,.01,100)
+      if(['wipe','wipeOut'].includes(a.type))selectControl(ed,'擦除方向',a,'direction',directionNames,directionOf(a))
+      if(a.type==='spin') numeric(ed,'旋转角度 °',a,'degrees',a.degrees??360,-3600,3600)
+      if(a.type==='move'){
+        const options={line:'直线',curve:'弧线',custom:'自定义 SVG 路径'}
+        const route=a.path?(/^M0 0 Q/.test(a.path)?'curve':'custom'):'line'
+        field(ed,'路径形状','select',route,v=>{
+          if(v==='line') delete a.path
+          if(v==='curve') a.path='M0 0 Q140 -200 300 0'
+          if(v==='custom') a.path='M0 0 C110 -180 210 180 360 0'
+        },{values:options,rebuild:true})
+        if(a.path){
+          field(ed,'相对路径（像素）','textarea',a.path,v=>a.path=v)
+          help('以图形中心为原点。绿色起点、橙色终点均可拖动。例 M-200 0 L0 0 从左侧移入原位。')
+        }else{
+          const xy=row(ed,'numbers')
+          numeric(xy,'水平位移',a,'dx',a.dx??120)
+          numeric(xy,'垂直位移',a,'dy',a.dy??0)
+          help('可拖动画布的绿色起点和橙色终点。')
+        }
+      }
+      if(a.type==='move')action(ed,'交换路径起点与终点',()=>mutate(()=>{
+        const commands=trajectory(a).commands
+        const parts=[['M',...commands.at(-1).slice(-2)]]
+        for(let j=commands.length-1;j>0;j--){
+          const c=commands[j]
+          parts.push([c[0],...(c[0]==='C'?[c[3],c[4],c[1],c[2]]:[]),...commands[j-1].slice(-2)])
+        }
+        a.path=parts.map(c=>c.join(' ')).join(' ')
+      }),'full ghost')
+      selectControl(ed,'开始',a,'trigger',{click:'单击时',with:'与上一项同时',after:'上一项之后'},'click')
+      numeric(ed,'持续时间（毫秒）',a,'duration',a.duration||500,1,3600000)
+      numeric(ed,'延迟（毫秒）',a,'delay',a.delay||0,0,3600000)
+      if(!['hide','appear'].includes(a.type)) selectControl(ed,'速度曲线',a,'easing',easingLabels,'linear')
+      if(repeatable(a.type)){
+        const loop=row()
+        field(loop,'播放次数','number',a.repeat??1,v=>{if(Number.isInteger(v))a.repeat=v},{min:1,max:1000,step:1})
+        field(loop,'行程','select',a.autoReverse?'reverse':'one',v=>a.autoReverse=v==='reverse',{values:{one:'单程',reverse:'往返'}})
+        help('持续时间为单程耗时。往返一次需要两段时间，下一项会等所有循环结束。')
+      }
+      action(ed,'追加动画',()=>mutate(()=>{
+        const list=motionList(s.layers)
+        list.forEach((obj,i)=>obj.effect.order=i)
+        effects.push({type:'fadeOut',trigger:'after',duration:500,order:list.length})
+        storeEffects(t,effects)
+        motionFocus={id:t.id,index:effects.length-1}
+      }),'full ghost')
+    }
+    field(ed,'平滑匹配名称','text',t.morph,v=>t.morph=v,{placeholder:'例如 product'})
+    help('相邻两页的同类对象使用相同名称，后页选择平滑切换。每页内的名称须唯一。')
+  }else help('选择画布对象设置动效和跨页匹配。')
+  const plan=timeline(activePage)
+  if(plan.ordered.length){
+    node('hr',ed);heading('播放顺序')
+    help('前移和后移只改变动画次序。时间以各次单击或页面开始为起点。')
+    const list=s.layers?motionList(s.layers):[]
+    plan.ordered.forEach(({layer:l,index,step,start,effect},i)=>{
+      const r=row(ed,'motionStep')
+      const item=list.find(v=>v.layer.id===l.id&&v.index===index)
+      const selected=t?.id===l.id&&index===effectIndex(t)
+      const b=action(r,(i+1)+'　'+layerTitle(l),()=>{
+        if(!item) return notify('请转成自由画布后修改动效')
+        motionFocus={id:l.id,index}
+        choose(l.id)
+      },selected?'active':'ghost')
+      const label=(step?'单击 '+step:'自动')+' · '+motionLabels[effect.type]+' · '+start+' ms'
+      node('small',b,label)
+      b.title=layerTitle(l)+' '+label
+      if(!item) return
+      const pos=list.indexOf(item)
+      for(const v of [-1,1]){
+        const title=(v===-1?'前移':'后移')+'动画 '+(i+1)
+        const btn=action(r,'',()=>mutate(()=>{
+          const other=list[pos+v]
+          list[pos]=other;list[pos+v]=item
+          list.forEach((obj,i)=>obj.effect.order=i)
+          motionFocus={id:l.id,index}
+        }))
+        btn.append(icon(v===-1?'up':'down'));btn.disabled=!list[pos+v]
+        btn.title=title;btn.setAttribute('aria-label',title)
+      }
+    })
+  }
+  node('hr',ed)
+  action(ed,'从本页预览',()=>present(current),'full accent')
+  action(ed,'查看动效时间轴',()=>openTimeline(current),'full ghost')
+}
+function trialPanel(parent,index,report,ticket){
+  if(!report.suggestions.length)return
+  const trial=trialsFromReport(project,index,report)
+  const stale=()=>index!==current||ticket!==reviewTicket
+  const chooseCandidate=pick=>{
+    if(stale())return
+    loadProject(applyPatches(project,[pick]),index)
+    choose(pick.id)
+  }
+  if(report.suggestions.length>=trial.variants.length||report.tieCount>=trial.variants.length)help('本次仅对照排名靠前的 '+(trial.variants.length-1)+' 个候选。可下载定位数据查看前 12 个候选。',parent)
+  if(report.tieCount>1)help('有 '+report.tieCount+' 个候选的差异得分相同，外框打分无法区分。建议先导出对照稿。',parent).className='warning'
+  help('试用时只转一层，其余对象保持原样。转图后该层在 PowerPoint 中不能再改字，可在工程内撤销。',parent)
+  for(const v of trial.variants.slice(1)){
+    const button=action(parent,'试用 '+v.name,()=>chooseCandidate(v.patch),'full ghost')
+    button.title=v.id
+  }
+  const n=trial.variants.length
+  help('第 1 页保留原样，后续各页依次只转一个候选对象。备注标明对应的图层。',parent)
+  action(parent,'导出 '+n+' 页候选对照稿',async e=>{
+    const button=e.currentTarget
+    button.disabled=true
+    try{save(await exportDeck(trial.project),trial.project.name+'.pptx')}
+    finally{button.disabled=false}
+  },'full accent')
+  const status=node('div',parent)
+  action(parent,'导入对照稿的 '+n+' 张整页截图',()=>{
+    const picker=document.createElement('input')
+    picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg'
+    picker.onchange=safely(async()=>{
+      if(!picker.files.length||stale())return
+      if(picker.files.length!==n)throw Error('请一次选择全部 '+n+' 张截图，文件名中应包含页码')
+      const files=[...picker.files].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
+      status.replaceChildren()
+      const sortKey=files.map(f=>f.name).join('、')
+      help('按文件名排序。请确认与对照稿页序一致。',status)
+      help(sortKey,status)
+      const result=await compareTrials(trial,await Promise.all(files.map(readURL)))
+      if(stale())return
+      for(const v of result.results)help('第 '+v.page+' 页　'+v.mae.toFixed(4)+'　'+v.name,status)
+      if(result.best.patch){
+        const v=result.best
+        help('第 '+v.page+' 页平均误差最低，比原稿低 '+(-v.delta).toFixed(4)+'。请先核对实际观感。',status)
+        action(status,'采用第 '+v.page+' 页设置',()=>chooseCandidate(v.patch),'full accent')
+      }else help('原稿误差最低，建议保留原来的编辑方式。',status)
+      action(status,'保存对照结果',()=>save(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}),trial.project.name+'.json'),'full ghost')
+    })
+    picker.click()
+  },'full ghost')
+}
+async function reviewPanel(ticket){
+  heading('导出检查')
+  const result=getEditability(project)
+  const errors=inspect(project)
+  const area=node('div',ed)
+  node('div',area,Math.round(result.ratio*100)+'%').className='stat'
+  help('全稿 '+result.total+' 个可见对象中，'+result.native+' 个原生导出，'+result.approx+' 个近似还原，'+result.raster+' 个局部转图。',area)
+  if(result.text.total)help('文字层中可继续编辑 '+result.text.editable+' / '+result.text.total+'。',area)
+  help('图片和模型按原生图片、模型计数。组合按内部对象计数。',area)
+  field(ed,'导出方式','select',result.mode,v=>project.mode=v,{values:{balanced:'智能平衡',edit:'编辑优先',visual:'视觉优先'},rebuild:true})
+  if(project.fonts?.length){
+    help('自定义字体保存在工程内。开启嵌入前请确认可随文件共享。未嵌入时，播放电脑需要安装该字体。')
+    for(const f of project.fonts){
+      const info=fontDetails(fontBytes(f.data))
+      const eligible=info?.eligible&&info.family===f.name
+      const label=eligible?(f.embed?'已嵌入 · 点击关闭':'嵌入 PPTX'):'仅引用字体名'
+      const b=action(ed,f.name+' · '+label,()=>mutate(()=>f.embed=!f.embed),'full ghost')
+      b.disabled=!eligible&&!f.embed
+    }
+  }
+  const fontList=node('details',ed)
+  const summary=node('summary',fontList,'检查所用字体…')
+  fontReport(project).then(report=>{
+    if(ticket!==reviewTicket)return
+    const missing=report.filter(f=>f.source==='unavailable')
+    summary.textContent='所用字体 '+report.length+(missing.length?' · 本机未找到 '+missing.length+' 种':'')
+    fontList.open=!!missing.length
+    for(const f of report){
+      const where=f.pages.map(n=>n+1).join('、')
+      const source=f.fallback?'预览替代候选 '+f.fallback:f.source==='project'?'工程字体':'本机可用'
+      help(f.name+' · '+source+'（第 '+where+' 页）',fontList)
+    }
+    if(missing.length)help('PPTX 仍保留指定字体名。请核对播放设备的字体，或载入允许使用的对应字体文件。',fontList)
+  }).catch(()=>{summary.textContent='此浏览器无法检测本机字体'})
+  action(ed,'复制全稿检查结果',copyReview,'full ghost')
+  const differences=node('div',ed)
+  action(ed,'与实际放映截图比较',()=>chooseFile('image/png,image/jpeg',async f=>{
+    const index=current
+    const {diff,...report}=await compareExport(project,index,await readURL(f))
+    if(ticket!==reviewTicket||current!==index)return
+    differences.replaceChildren()
+    const file='第'+(index+1)+'页差异'
+    const preview=node('img',differences)
+    preview.src=diff;preview.alt='放映画面与映页渲染的差异';preview.style.width='100%'
+    help('平均绝对误差 '+report.mae.toFixed(2)+' / 255，变化像素占 '+(report.changedRatio*100).toFixed(2)+'%。',differences)
+    const tools=row(differences,'tools')
+    action(tools,'保存差异图',async()=>save(await (await fetch(diff)).blob(),file+'.png'))
+    action(tools,'保存定位数据',()=>save(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),file+'.json'))
+    trialPanel(differences,index,report,ticket)
+    if(!report.objects.length)return
+    help('下列对象外框覆盖了较多差异。重叠时请结合画面判断原因，点击可定位。',differences)
+    for(const t of report.objects.slice(0,6)){
+      const button=action(differences,t.name+'　'+(t.changedRatio*100).toFixed(1)+'%',()=>{
+        panel='design';choose(t.id);ed.scrollTop=0
+      },'full ghost')
+      button.disabled=t.locked||!layerRef(t.id)
+      button.title=t.id
+    }
+  }),'full ghost')
+  node('hr',ed);heading('本页诊断')
+  const hints=node('div',ed)
+  if(errors.length){
+    for(const error of errors) help(error,hints).className='warning'
+    return
+  }
+  const stacks=textStacks(project,current)
+  if(stacks.length){
+    help('检测到 '+stacks.length+' 组叠字。重复文字可能是刻意设计的轮廓或阴影，请结合完整画面检查。',hints)
+    if(slideNow().type==='canvas')stackEditor()
+  }
+  const entries=result.pages[current].objects.filter(l=>l.reason)
+  const issues=[...new Set([...activePage.warnings,...detectOverflow(project,current).map(i=>i.message),...detectOverlap(project,current).map(i=>i.message)])]
+  for(const t of entries) issues.push(t.name+' · '+t.reason+'，'+(t.kind==='approx'?'将近似还原':'将局部转图'))
+  const contrasts=await checkContrast(project,current)
+  if(ticket!==reviewTicket) return
+  issues.push(...contrasts.map(i=>i.message))
+  if(!issues.length) help('未发现溢出、明显文字重叠或低对比度。',hints)
+  for(const warning of issues) help(warning,hints).className='warning'
+  node('hr',ed);heading('导出对象')
+  for(const obj of result.pages[current].objects){
+    const name=({native:'原生',approx:'近似',raster:'转图'})[obj.kind]
+    const b=action(ed,name+'　'+obj.name,()=>{panel='design';choose(obj.id)},'full ghost')
+    b.disabled=slideNow().type!=='canvas'
+  }
+}
+function edit(){
+  reviewTicket++
+  const s=slideNow()
+  ed.replaceChildren()
+  for(const tab of document.querySelectorAll('[data-tab]')){
+    const active=tab.dataset.tab===panel
+    tab.setAttribute('role','tab');tab.setAttribute('aria-selected',active)
+    tab.classList.toggle('active',active)
+  }
+  if(panel==='motion') return motionPanel(s)
+  if(panel==='layers') return layersPanel(s)
+  if(panel==='review') return reviewPanel(reviewTicket).catch(notify)
+  const first=selectedRefs()[0]
+  if(first) editLayer(first.l)
+  else editPage(s)
+}
+function draw(all=false){
+  const slides=project.slides
+  $('count').textContent=slides.length
+  $('page').textContent=(current+1)+' / '+slides.length
+  $('prev').disabled=$('up').disabled=current===0
+  $('next').disabled=$('down').disabled=current===slides.length-1
+  $('delete').disabled=slides.length===1
+  $('undo').disabled=!historyBack.length;$('redo').disabled=!historyNext.length
+  const thumbs=$('thumbs')
+  if(thumbs.children.length!==slides.length||all){
+    thumbs.replaceChildren()
+    slides.forEach((s,i)=>{
+      const btn=action(thumbs,'',()=>go(i),'')
+      node('span',btn,String(i+1).padStart(2,'0'))
+      const frame=canvasOf(300,169)
+      btn.append(frame)
+    })
+    all=true
+  }
+  slides.forEach((s,i)=>{
+    const btn=thumbs.children[i]
+    btn.classList.toggle('active',i===current)
+    btn.title=s.title||'第 '+(i+1)+' 页'
+    btn.setAttribute('aria-label',btn.title)
+    if(i!==current&&!all) return
+    const page=layout(s,i,project)
+    drawOn(btn.lastElementChild,page)
+    if(i!==current) return
+    activePage=page
+    drawOn($('surface'),page)
+    $('kind').textContent=kinds[s.type||typeOf(s,i)]+'　/　16 ∶ 9'
+    markSelection()
+  })
+  try{
+    const errors=inspect(project)
+    const msg=errors[0]||activePage.warnings[0]||''
+    $('msg').textContent=msg;$('msg').title=msg
+    $('download').disabled=!!errors.length||exporting
+  }catch(e){$('msg').textContent=e.message;$('download').disabled=true}
+  for(const b of document.querySelectorAll('[data-export]')) b.classList.toggle('active',b.dataset.export===(project.mode||'balanced'))
+}
+function refresh(all=false){
+  $('name').value=project.name
+  $('notes').value=slideNow().notes||''
+  const fonts=$('families')||node('datalist',document.body)
+  fonts.id='families';fonts.replaceChildren()
+  for(const f of [font,'Arial','Georgia','Aptos','Noto Sans CJK SC','PingFang SC',...project.fonts?.map(f=>f.name)||[]]) fonts.append(new Option(f,f))
+  draw(all);edit()
+}
+function editMaster(){
+  ed.replaceChildren()
+  heading('共享母版')
+  help('修改适用于使用母版的所有页面。含动画、媒体或图表时会复制到各页。')
+  const input=node('textarea',ed)
+  input.className='code'
+  input.value=JSON.stringify(project.master,null,2)
+  const actions=row()
+  action(actions,'取消',edit)
+  action(actions,'应用',()=>{
+    const master=JSON.parse(input.value)
+    if(!Array.isArray(master)) throw Error('请输入图层数组')
+    ensureValid({...project,master})
+    mutate(()=>project.master=master,true)
+  },'accent')
+}

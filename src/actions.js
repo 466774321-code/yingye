@@ -1,0 +1,236 @@
+function closeMenus(except){
+  for(const menu of document.querySelectorAll('.menu')) if(menu.id!==except) menu.hidden=true
+}
+document.addEventListener('click',event=>{
+  const toggler=event.target.closest('[data-menu]')
+  closeMenus(toggler?.dataset.menu)
+  if(toggler){
+    const menu=$(toggler.dataset.menu)
+    menu.hidden=!menu.hidden
+  }
+})
+for(const btn of document.querySelectorAll('[data-tab]')) btn.onclick=()=>{
+  panel=btn.dataset.tab;edit();markSelection();ed.scrollTop=0
+}
+for(const btn of document.querySelectorAll('[data-export]')) btn.onclick=()=>mutate(()=>project.mode=btn.dataset.export)
+for(const id of ['report','msg']) $(id).onclick=()=>{panel='review';edit()}
+for(const btn of document.querySelectorAll('[data-shape]')) btn.onclick=safely(()=>{
+  const kind=btn.dataset.shape
+  const box={type:kind==='round'?'rect':kind,x:420,y:210,w:440,h:300,color:'#6855DF'}
+  if(kind==='round') box.radius=32
+  if(kind==='ellipse') box.w=box.h
+  if(kind==='path') Object.assign(box,{d:'M0 190 C120 -100 260 325 440 72 L440 300 L0 300Z',viewW:440,viewH:300})
+  if(kind==='line'){
+    Object.assign(box,{y:360,h:.01,stroke:{color:'#6756E6',width:4}})
+    if(chosen.length===2&&selectedRefs().every(r=>!r.parent)){box.from=chosen[0];box.to=chosen[1]}
+  }
+  addLayer(box)
+})
+$('addText').onclick=safely(()=>addLayer({type:'text',x:405,y:315,w:470,h:94,size:54,text:'新文本',color:'#6352E8'}))
+for(const [key,name] of Object.entries(wordArtNames)){
+  const button=action($('wordArt'),'',()=>addLayer({type:'text',x:457,y:297,w:366,h:126,leading:124,align:'center',wrap:false,size:108,text:'艺术字',...wordArt(key,108)}))
+  button.dataset.wordArt=key
+  const preview=canvasOf(240,98)
+  button.append(preview)
+  node('span',button,name)
+  const c=preview.getContext('2d')
+  c.fillStyle=['chrome','neon','copper','mirror'].includes(key)?'#101532':'#F3F2FA'
+  c.fillRect(0,0,240,98)
+  const [sample]=compileLayers([{type:'text',text:'Aa 字',x:19,y:12,w:202,h:62,size:56,leading:60,align:'center',...wordArt(key,56)}])
+  paintLayer(c,sample,new Map())
+}
+$('addImage').onclick=()=>uploadPhoto()
+$('addSvg').onclick=()=>chooseFile('.svg',async f=>{
+  const {layer,warnings}=importSVG(await f.text())
+  addLayer(layer)
+  if(warnings.length) notify([...new Set(warnings)].join('\n'))
+})
+$('glb').onclick=()=>uploadModel()
+$('modelDemo').onclick=safely(()=>addLayer({type:'model3d',x:380,y:60,w:520,h:600}))
+$('media').onclick=uploadMedia
+$('addFont').onclick=()=>chooseFile('.ttf,.otf,.woff,.woff2',async f=>{
+  const data=await readURL(f)
+  const info=fontDetails(fontBytes(data))
+  const name=prompt('工程会保存字体文件，请使用允许共享的字体。输入字体家族名称。',info?.family||f.name.replace(/\.[^.]+$/,''))
+  if(!name) return
+  if(!validFont(name)) throw Error('字体名称无效')
+  await prepareFonts({fonts:[{name,data}]})
+  mutate(()=>{
+    project.fonts=(project.fonts||[]).filter(v=>v.name!==name).concat({name,data})
+    const t=selectedRefs()[0]?.l
+    if(t?.type==='text') t.font=name
+  },true)
+  notify('已载入 '+name+(info?.eligible&&name===info.family?'。可在检查面板选择嵌入 PPTX。':'。PPTX 播放电脑需要安装此字体。'))
+})
+$('formula').onclick=safely(()=>addLayer({type:'formula',formula:'x=\\frac{a^2}{\\sqrt{b}}',size:64,x:360,y:212,w:560,h:296,color:'#604BEC'}))
+$('addChart').onclick=safely(()=>addLayer({type:'chart',chartType:'bar',x:240,y:140,w:800,h:440,size:22,color:'#6152E6',data:[['甲',35],['乙',65],['丙',48]]}))
+$('addTable').onclick=safely(()=>addLayer({type:'table',x:290,y:186,w:700,h:348,size:24,rows:[['项目','一月','二月'],['数量',20,32],['合计',20,32]]}))
+$('addWeb').onclick=()=>insert({type:'html',html:'<article style="padding:80px"><h1>新的网页页</h1></article>'})
+$('name').oninput=e=>{remember('name');project.name=e.target.value;draw()}
+$('notes').oninput=e=>{remember('notes-'+current);slideNow().notes=e.target.value;draw()}
+$('notesToggle').onclick=()=>{
+  const area=$('notes').parentElement
+  area.hidden=!area.hidden
+  $('notesToggle').classList.toggle('active',!area.hidden)
+  if(!area.hidden) $('notes').focus()
+}
+$('undo').onclick=()=>historyStep(historyBack,historyNext)
+$('redo').onclick=()=>historyStep(historyNext,historyBack)
+$('fit').onclick=()=>document.querySelector('main').classList.toggle('focus')
+$('up').onclick=()=>movePage(-1)
+$('down').onclick=()=>movePage(1)
+$('prev').onclick=()=>go(current-1)
+$('next').onclick=()=>go(current+1)
+$('copy').onclick=()=>insert(slideNow())
+$('add').onclick=()=>insert(blank())
+$('free').onclick=()=>insert({title:'新的一页',type:'story'})
+$('delete').onclick=()=>{
+  if(project.slides.length===1) return
+  remember()
+  const [removed]=project.slides.splice(current,1)
+  let cleared=0
+  function unlink(item){if(item.jump===removed.id){delete item.jump;cleared++}}
+  for(const slide of project.slides){
+    if(slide.type==='html'&&slide.html.includes('data-jump')){
+      const temp=document.createElement('template')
+      temp.innerHTML=slide.html
+      let changed=false
+      for(const node of temp.content.querySelectorAll('[data-jump]'))if(node.dataset.jump===removed.id){
+        node.removeAttribute('data-jump');changed=true;cleared++
+      }
+      if(changed){slide.html=temp.innerHTML;webCache.delete(slide)}
+    }else walk(slide.layers,unlink)
+  }
+  walk(project.master,unlink)
+  for(const c of Object.values(project.components||{}))walk(c.layers,unlink)
+  for(const s of Object.values(project.design?.styles||{}))unlink(s)
+  if(cleared)notify('同时移除 '+cleared+' 处指向该页的跳转，可撤销')
+  go(Math.min(current,project.slides.length-1),true)
+}
+$('newDeck').onclick=()=>loadProject({name:'未命名演示',theme:project.theme,slides:[blank()]})
+if(starterProject){
+  for(const id of ['sampleStory','sampleLaunch','modelDemo']) $(id).hidden=true
+  $('sampleStarter').hidden=false
+  $('sampleStarter').onclick=()=>loadProject(starterProject)
+  ensureValid(project)
+}
+$('sampleDesign').onclick=()=>loadProject(designStudy)
+$('sampleStory').onclick=()=>loadProject(demo)
+$('sampleLaunch').onclick=()=>loadProject(launch)
+$('save').onclick=()=>save(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),project.name+'.json')
+for(const id of ['openFile','appendFile'])$(id).onclick=()=>chooseFile('.pptx,.json,.html',async file=>{
+  const pptx=file.name.toLowerCase().endsWith('.pptx')
+  const result=pptx?await importPptx(file):{project:parseProject(await file.text())}
+  const incoming=result.project,append=id==='appendFile'
+  if(append){
+    const next=await appendProject(project,incoming)
+    loadProject(next,project.slides.length)
+  }else{
+    await prepareFonts(incoming)
+    loadProject(incoming)
+  }
+  const tips=result.warnings?.slice(0,4).join('\n')
+  const message=[append?'已追加 '+incoming.slides.length+' 页，可整体撤销。':'',tips||(pptx?'请核对母版、字体及动画。':'')].filter(Boolean).join('\n')
+  if(message)notify(message)
+})
+$('ai').onclick=()=>{
+  $('err').textContent=''
+  $('json').value=JSON.stringify(project,null,2)
+  $('modal').showModal()
+  $('json').focus();$('json').select()
+}
+$('close').onclick=()=>$('modal').close()
+$('prompt').onclick=safely(()=>copyText([webPrompt,creativePrompt,starterProject?promptText.replace(/可选 image .*?。/,''):promptText][$('mode').selectedIndex]))
+$('open').onclick=()=>chooseFile('.json,.html',async f=>$('json').value=await f.text(),e=>$('err').textContent=e.message)
+async function copyReview(){return copyText(JSON.stringify(await reviewProject(),null,2))}
+$('feedback').onclick=async()=>{
+  const b=$('feedback')
+  b.disabled=true
+  $('err').textContent='正在生成预览与诊断…'
+  try{
+    save(await feedbackBundle(),project.name+'-AI反馈.zip')
+    $('err').textContent='已生成反馈包，包含页面内容、截图和对象属性。'
+  }catch(e){$('err').textContent=e.message}
+  finally{b.disabled=false}
+}
+$('patch').onclick=()=>{
+  try{
+    const {patches}=parseProject($('json').value)
+    const next=applyPatches(project,patches)
+    loadProject(next,patches[0].index)
+    $('modal').close()
+    notify('已应用 '+patches.length+' 处修改，可整体撤销。')
+  }catch(e){$('err').textContent=e.message}
+}
+for(const id of ['apply','append']){
+  $(id).onclick=async()=>{
+    try{
+      const p=parseProject($('json').value)
+      if(id==='apply'){
+        await prepareFonts(p);loadProject(p)
+      }else{
+        const next=await appendProject(project,p)
+        loadProject(next,project.slides.length)
+      }
+      $('modal').close()
+    }catch(e){$('err').textContent=e.message}
+  }
+}
+$('saveViewer').onclick=safely(async()=>{
+  const button=$('saveViewer'),name=project.name
+  button.disabled=true
+  try{
+    const blob=await exportViewer(project,{progress:(i,total)=>{if(i===1||i%5===0)notify('正在制作离线阅览版　'+i+' / '+total)}})
+    save(blob,name+'-阅览.html')
+    notify('已导出静态阅览版，保留翻页、搜索和链接，不含讲稿、动画或音视频。')
+  }finally{button.disabled=false}
+})
+$('savePdf').onclick=safely(async()=>{
+  const button=$('savePdf'),name=project.name
+  button.disabled=true
+  try{
+    const blob=await exportPdf(project,{progress:(i,total)=>{if(i===1||i%5===0)notify('正在制作 PDF　'+i+' / '+total)}})
+    save(blob,name+'.pdf')
+    notify('已导出静态 PDF，保留页内跳转、资料链接和文字搜索。')
+  }finally{button.disabled=false}
+})
+$('saveImage').onclick=safely(async()=>save(await (await fetch(await renderSlide(project,current,{width:2560}))).blob(),project.name+'-'+(current+1)+'.png'))
+$('overview').onclick=safely(async()=>save(await (await fetch(await renderOverview(project))).blob(),project.name+'-总览.png'))
+$('download').onclick=async()=>{
+  const name=project.name,button=$('download')
+  button.disabled=exporting=true
+  button.textContent='正在导出'
+  try{
+    const file=await exportDeck(project,{progress:(n,total)=>button.textContent=n+' / '+total})
+    save(file,name+'.pptx')
+  }catch(e){notify('导出失败，'+e.message)}
+  finally{
+    exporting=false
+    button.replaceChildren(icon('download'),document.createTextNode('导出 PPTX'))
+    draw()
+  }
+}
+document.addEventListener('keydown',e=>{
+  if(document.querySelector('dialog[open]')) return
+  if(e.key==='Escape'){closeMenus();if(e.target.tagName!=='TEXTAREA') choose(null);return}
+  if(e.key==='F5'){e.preventDefault();present(e.shiftKey?current:0);return}
+  if(e.target.matches('input,textarea,select,[contenteditable]')) return
+  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase()
+  if(mod&&['s','z','y','d','g','a'].includes(key)){
+    e.preventDefault()
+    if(key==='s') $('save').click()
+    if(key==='z'||key==='y') $(e.shiftKey||key==='y'?'redo':'undo').click()
+    if(key==='d') chosen.length?duplicateLayers():$('copy').click()
+    if(key==='g') e.shiftKey?ungroupSelection():groupSelection()
+    if(key==='a'){chosen=(slideNow().layers||[]).filter(l=>!l.locked&&!l.hidden).map(t=>t.id);edit();markSelection()}
+  }else if(key==='delete'||key==='backspace'){
+    if(chosen.length){e.preventDefault();removeLayers()}
+  }else if(key.startsWith('arrow')){
+    const step=e.shiftKey?10:1
+    e.preventDefault()
+    if(!chosen.length) go(current+(['arrowup','arrowleft'].includes(key)?-1:1))
+    else nudge((Number(key==='arrowright')-Number(key==='arrowleft'))*step,(Number(key==='arrowdown')-Number(key==='arrowup'))*step)
+  }
+})
+refresh(true)
+if(project.fonts?.length) prepareFonts(project).then(()=>draw(true)).catch(notify)

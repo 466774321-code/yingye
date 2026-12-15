@@ -1,0 +1,240 @@
+# 映页使用手册
+
+[返回项目首页](../README.md) · [演示成稿](../examples/) · [AI 设计](#ai-设计与修改) · [浏览器 API](#浏览器接口)
+
+按[快速开始](../README.md#快速开始)构建，用桌面版 Chrome 或 Edge 打开根目录的「映页.html」。无需账户、服务器或安装插件。编辑器按 1280 × 720、16∶9 设计，导出宽屏 PowerPoint。工程内容保留在当前页面内，关闭标签页前用「文件 → 保存工程 JSON」保存。
+
+## 第一次使用
+
+1. 从「文件 → 新建演示」开始，或先打开「矢量与动效」体验路径、转场和原生图表。「山野取景指南」与「AirPods Max 初代发布会」沿用原项目示例。
+2. 点工具栏插入对象，拖动位置或控制点调整尺寸，双击文字修改。右侧「图层」可选择组合内对象、调整前后顺序、隐藏或锁定。先选中两个同级顶层对象再添加连接线，移动端点后会重新计算连线。
+3. 用「动效」指定对象入场和页面切换。相邻页给同一对象填相同且页内唯一的平滑切换名称，在后一页选择平滑切换。「放映」可预览顺序。不同播放器的曲线和时长可能有差异。
+4. 在「检查」查看溢出、文字重叠、抽样对比度和各对象的导出方式。警告供人工复核，透明图层、刻意出血、纹理背景都可能影响判断。
+5. 选择导出模式，点击「导出 PPTX」。继续改稿首选保存的工程 JSON。PPTX 回读支持常见形状、文字、首个母版、图片、媒体、图表、表格和部分公式及模型，复杂排版、多个母版、动画和第三方扩展不能保证无损往返。打开导入件后请另存副本。
+
+| 操作 | 键盘 |
+|---|---|
+| 保存、撤销、重做 | Ctrl S、Ctrl Z、Ctrl Shift Z |
+| 复制对象或页面、全选 | Ctrl D、Ctrl A |
+| 组合、拆组 | Ctrl G、Ctrl Shift G |
+| 移动 1 或 10 像素 | 方向键、Shift 加方向键 |
+| 从头或从本页放映 | F5、Shift F5 |
+| 播放或暂停音视频 | 点击媒体画面或按 M，切页自动停止 |
+| 退出放映 | Esc |
+
+macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于编辑文字。
+
+## 用作品试功能
+
+[案例目录](../examples/) 只保留最终 PPTX。用 PowerPoint 打开放映，或用映页的「文件 → 打开 JSON 或 PPTX」导入后试改。建议另存工程，保留下载的原稿。
+
+### 动效与伪动画
+
+打开[《午夜特快》](../examples/Midnight.pptx)，查看第 3 页的「动效 → 播放顺序」。同一对象可追加多条效果。先选运动路径，再拖动画布上的绿色起点与橙色终点。自定义路径以对象中心为原点，M-200 0 L0 0 表示从左移入原位置。可交换路径起止点、设置单程时间、循环次数、往返与缓动。前移或后移播放顺序不改变图层上下关系。
+
+「查看动效时间轴」可跳页、拖动到指定时间、调整手动页面的停留秒数。单击动画按次序播放。音视频选「按放映设置」时只自动播放设置为自动的媒体，选「全部自动播放」时手动媒体也参与，选「仅显示封面」时不播放媒体。这三个选项只决定视频预览和导出。放映中手动媒体可以用鼠标或 M 键控制。选中音频可用「从声音生成波形」得到可改颜色的原生矢量路径。
+
+「文件 → 导出动效预览 WebM」采用实时录制，录制期间保持标签页在前台。需要逐帧输出、MP4 章节或更稳定的音画同步时使用后文的命令行。视频按页序播放，互动支线会依次出现。
+
+### 艺术字与同组文字
+
+- 从 12 种艺术字预设开始，可搭配 15 种文字变形、渐变描边、图片填充、发光、倒影、字距和竖排。变形使用 Office 预设，形状会随文字框变化。
+- [《字有万象》](../examples/Type.pptx)第 3 页点空白或选中标题，在「设计 → 联动改字」输入新词并替换三层。系统根据同级位置、文字和重叠面积识别候选。按按钮才会修改。整次可撤销，独立的同名标题不受影响。包含母版、锁定或混排文字的候选需要逐层处理。
+- 第 6 页为沿路径排字。映页里可整句改，PowerPoint 中是可逐字编辑的组合。重新导入时检查字形子对象和路径扩展。保持完整时恢复整句，外部改过的字或缺少扩展时优先保留实际单字。PowerPoint 重新保存可能重写内部格式。
+- 「检查」列出使用的字体、受影响的页面及浏览器可发现的替代候选。本机探测受浏览器字体访问限制，无法预知另一台电脑的字形覆盖。导出仍保留作者指定的字体名。
+
+### 图片、长卷和模型
+
+选中图片后可改焦点、四边裁剪以及矩形、椭圆、拱门、折扇等外框，也可写自定义 SVG 路径。图片仍可在 PPTX 中替换。用「全景分镜」选择方向和镜头数，在本页后生成同一原图的系列取景，自动设置平滑切换。宽幅示例见《一叶归舟》。
+
+选中顶层三维模型可调整姿态，或复制当前页并旋转 90°。给相邻页中的同一模型设置一致的平滑匹配名称。映页会在可用 WebGL 时重绘过渡中的实际角度，缺少 WebGL 时使用海报。放映中拖动可转动模型，按 R 复位。可用《破风》第 3 至 5 页试验。
+
+### 互动与拼稿
+
+在设计面板给对象指定「放映时跳转到」或完整 HTTPS 资料链接。跳转跟随目标页 ID，适合目录和选择题。点击媒体本身用于播放。网页输入可给 article 写 data-slide，并给按钮图文写 data-jump 或 data-href。外部链接只有点击时才会打开。
+
+从「文件 → 追加 JSON、HTML 或 PPTX」插入另一份工程。追加时会重映射冲突页 ID、内部链接和同名素材，按原工程解析样式、组件与母版。遇到内容不同的同名字体文件会提示先统一字体。建议保存原始工程，方便回到独立母版和组件定义。
+
+### 原生数据对象
+
+图表和表格接受电子表格粘贴以及 CSV、TSV 文件。支持带双引号的逗号、单元格换行、负数、科学计数和百分数。不能解析的数值会提示错误并保留上一次有效数据。表格可选三线表、列对齐、边距和列宽比例。
+
+表格 rows 支持混用数字和文本。导出到 PPTX 时，映页会在数字所在的单元格写入类型标记。重新导入时以当前文字为准。带标记的 12 会恢复为数值，改写成 001、5.00 或 12% 会保留原文。第三方软件如果清除了扩展标记，导入时按文本处理。
+
+图表支持柱状、横向条形、折线、饼图与双数轴散点图。首行可放系列名。饼图需要一列非负值。散点图要求第一列为数值 X，后续列为共享 X 的各组 Y。切到散点图前先把第一列改成数值，可分别指定哪些系列连线。坐标范围须覆盖数据。PPTX 中通过「编辑数据」打开内嵌的 Excel 工作簿。
+
+下面的网页片段生成一张可编辑的散点图。把 data-chart 换成 data-table-style="threeLine" 并移除图表设置可生成表格。
+
+~~~html
+<article data-title="配对测量">
+  <table data-id="data" data-chart="scatter" data-axis data-legend
+         data-palette="#2453BD,#D7633A"
+         style="width:940px;height:480px;position:absolute;left:160px;top:112px;font-size:21px">
+    <tr><th>X</th><th>第一组</th><th>第二组</th></tr>
+    <tr><td>0</td><td>0</td><td>1</td></tr>
+    <tr><td>2</td><td>2</td><td>1.8</td></tr>
+    <tr><td>5</td><td>5</td><td>4.2</td></tr>
+  </table>
+</article>
+~~~
+
+### 出稿前用目标播放器复核
+
+1. 用智能平衡导出，拿目标播放器输出的一张完整 16∶9 PNG 或 JPEG。截图中请勿包含窗口边框、工具栏或黑边。切换到对应页面，在「检查 → 与实际放映截图比较」中载入图片。
+2. 看平均绝对误差、变化像素比例、差异图和对象位置。对象外框可能覆盖同一批像素。尤其是多层字，排序不能证明是哪一层造成差异。
+3. 有合适的艺术字候选时，导出候选对照稿。第 1 页保留原样，后续每页只把一个候选对象转成图。此稿用于静态比较，移除了动效和点击行为，以封面替代音视频和三维模型。
+4. 使用同一播放器和尺寸导出全部页面，文件名带数字页码，按界面提示一次导入。核对排序、整页误差和肉眼观感后再采用设置。原图最低或并列第一时不建议替换。可以保存结果 JSON。
+5. 被指定转图的文字在 PPTX 里失去改字能力，原工程内仍可修改。选择对象的「此对象的 PPTX 导出方式」可改回跟随全稿或原生优先。无需把整页转图。
+
+### 选择交付格式
+
+| 需要 | 操作 | 内容 |
+|---|---|---|
+| 继续在映页改稿 | 保存工程 JSON | 全部工程数据，含嵌入的素材及字体 |
+| 在 PowerPoint 演示 | 导出 PPTX | 对象、动画、媒体、导航与讲稿 |
+| 发送阅读稿 | 导出 PDF | 固定画面，可搜索文字索引、书签和链接，音视频只显示封面 |
+| 不装演示软件直接阅读 | 导出离线阅览 HTML | 单文件静态页面、搜索、缩略图、全屏与链接。菜单导出默认不附讲稿 |
+| 检查细节 | 当前页 PNG 或整套总览 | 固定画面 |
+| 播放一段成片 | WebM 或命令行 MP4 | 固定顺序的画面与可解码音轨 |
+
+## AI 设计与修改
+
+「AI 设计」可复制网页、自由画布或自动排版提示词。将返回的 HTML 片段或工程 JSON 粘贴进窗口，选择追加或替换。编辑器在本机解析，不会自行向模型服务发送文件。选择「转为自由画布」可逐对象修改网页内容，转换会固定当次布局。保留原 HTML 以便日后重新排版。
+
+下面的片段可直接粘贴。每页用一个 article。支持内联 style、共用样式、CSS 变量、Flex、Grid、绝对定位、富文本、内联 SVG、多色标线性和径向渐变、基本变换、阴影和模糊。图片使用工程键名或内嵌数据。脚本、远程资源和伪元素不参与渲染。复杂 SVG 滤镜、蒙版、多层背景、3D 场景深度排序等没有完整的浏览器等价物。
+
+~~~html
+<style>
+  article { padding:80px; background:#10162b; color:#fff }
+  .dot { width:145px; height:145px; border-radius:50%;
+         background:linear-gradient(125deg,#ffe6ac,#ef7054 55%,#8c275b) }
+  h1 { font-size:72px; margin-top:54px }
+</style>
+<article data-title="日出" data-notes="请观众先看光点。">
+  <div class="dot" data-id="sun" data-morph="sun"></div>
+  <h1 data-id="title" data-enter="fade" data-trigger="after">天快亮了。</h1>
+</article>
+<article data-title="清晨" data-transition="morph">
+  <div class="dot" data-id="sun" data-morph="sun" style="margin-left:810px"></div>
+  <h1 data-id="title">光从东边来。</h1>
+</article>
+~~~
+
+「导出反馈包」生成 ZIP，含总览、逐页预览、对象属性和诊断 JSON。将需要的内容交给能够看图的 AI 后，把下列格式的返回值粘贴到「AI 设计」并选「局部修改」。批量修改整体校验，失败保留原稿，成功可一次撤销。页号从 0 开始，坐标相对父组合，删除可选属性用 null。修改 text 会清除混排，保留混排请改 runs。锁定项及母版需在源工程修改。分享反馈包前请检查其中的图片和文字。
+
+~~~json
+{"patches":[{"index":0,"id":"title","changes":{"x":100,"size":64}}]}
+~~~
+
+## 工程与导出
+
+- 工程包括 name、slides 及可选的 assets、design、components、fonts、master、mode。每页可用 notes 写讲稿。自动排版沿用 cover、story、focus、chart、end。HTML 页保存 html，自由画布页使用 type 为 canvas 和从底到顶的 layers。
+- 所有图层使用数值 x、y、w、h，尺寸为正数。推荐显式指定页内唯一 id。rotate 单位为度，opacity 为 0 到 1，颜色使用 #RRGGBB。group 的 children 相对于内部坐标 viewW、viewH。路径使用 SVG 的 d。图片 src 引用 assets 中的 Data URL 键，或直接填写完整 Data URL。
+- design.tokens 可定义命名值，用 $名称 引用。design.styles 可用 style 名复用。components 每项包含 w、h、layers，通过 type 为 use 的图层指定 component 实例化。master 是共享图层数组，单页可设 master 为 false。含动画、图表或媒体的母版按页展开。
+- 单个效果使用 animation，多个效果使用 animations 数组。type 支持 appear、fade、rise、left、zoom、wipe、move、spin、scale、fadeOut、wipeOut、hide。可用 order 控制跨对象顺序。网页输入用 data-effects 传入 JSON 数组。trigger 可填 click、with、after。delay、duration 和自动翻页停留 advance 的单位为毫秒。页面 transition 支持 none、fade、push、wipe、morph。映页会按[微软平滑切换说明](https://support.microsoft.com/zh-cn/powerpoint/morph-transition-tips-and-tricks)使用 !! 名称匹配，并给不支持该扩展的阅读器写入淡入备选。
+- 智能平衡 balanced 保留文字、组合、路径、形状、渐变、阴影、图片裁剪、图表及其工作簿、表格、部分数学公式和 GLB 模型。倾斜形状可转换为路径。复杂透视、组合裁剪、混合和背景模糊可能仅将相关对象或组转为图片。编辑优先 edit 会舍弃无法映射的效果。视觉优先 visual 还可能将径向渐变、模糊、艺术字和图表转为图片。可用单层 exportAs 指定 native 或 image。
+- 检查报告按末级对象计数。原生图片可替换、移动和重新裁剪，图片内部的像素无法单独编辑。原始文件会随裁剪图嵌入，请预先移除不希望他人恢复的内容。GLB 另附静态预览，浏览器旋转需要 WebGL。公式只支持分式、根式、上下标和部分希腊字母等常用语法。
+- 字体优先用播放电脑已有的字体。可载入 TTF、OTF、WOFF 和 WOFF2 预览。检查面板可为通过嵌入标记检查的静态 TTF 或 OTF 勾选嵌入，采用[字体部件](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/ea097c57-5794-4624-b08e-017b47051b1d)及 [EOT](https://www.w3.org/submissions/EOT/) 格式保存完整文件。工程 JSON 包含导入字体，请自行确认分享授权。字体替换、播放器版本与渲染差异会影响文字位置、渐变、动效和模型显示，正式放映前请在目标设备检查。
+
+## 浏览器接口
+
+在离线页面上下文中通过 window.Yingye 调用。下面的脚本使用内置「矢量与动效」第一页。
+
+~~~js
+const api = window.Yingye
+const p = api.getProject()
+const original = api.inspectLayout(p, 0)
+const next = api.patchElement(p, 0, 'title', {size: 84})
+const issues = await api.review(next)
+if (!issues.errors.length) api.preview(next, 0)
+const png = await api.renderSlide(next, 0, {width: 1920})
+const file = await api.exportPptx(next, {mode: 'balanced'})
+~~~
+
+| 方法 | 返回内容 |
+|---|---|
+| parse、parseSVG、importPptx | 工程或解析结果，importPptx 异步返回 project 和 warnings |
+| validate、warnings、inspectLayout | 校验问题、警告、实际对象边界和类型 |
+| detectOverflow、detectOverlap、checkContrast | 越界、文字相交及对比度提示，最后一项为异步 |
+| getEditability、review | 导出方式统计与异步整套诊断 |
+| renderSlide、renderOverview | 异步 PNG Data URL |
+| compareExport(p, index, actual) | 传入外部播放器实际渲染的 16∶9 PNG 或 JPEG Data URL，异步返回差异图、平均误差和改变比例 |
+| patchElement、applyPatches | 返回修改后的新工程，调用 preview 可应用到编辑器 |
+| exportPptx、feedbackBundle | 异步返回 PPTX 或诊断 ZIP 的 Blob |
+| appendProject(base, extra)、toCanvas(p, index) | 合并工程，或把指定页解析为自由画布 |
+| wordArt、wordArtNames、warpNames | 预设样式及名称表，wordArt('neon', 96) 返回普通文字属性 |
+| textStacks(p, index)、replaceStack(p, index, id, text) | 检测整组叠字，或生成局部修改过的新工程 |
+| frameCrop、panorama、poseModel、waveform | 计算取景、生成系列页、重绘三维姿态、从音频提取矢量波形 |
+| parseData(text, {chart:true}) | 解析图表数据。省略第二个参数可解析表格 |
+| fontReport(p) | 列出字体、页码、本机探测情况、回退候选和嵌入选择 |
+| motionPlan、createTimeline、renderFrame | 动画顺序、可定位时间轴和指定时刻的静帧 |
+| exportMovie、exportPdf、exportViewer | WebM、PDF 和单文件静态阅览版，均异步返回 Blob |
+| viewerData(p, options) | 逐页 JPEG、检索文本及跳转多边形，显式设置 notes 为 true 才带讲稿 |
+| createTrials(p, index, actual, {limit:3}) | 由实测截图生成静态对照工程和候选说明，limit 可取 1 至 12 |
+| compareTrials(trials, images) | 按对照稿页序传入全部截图 Data URL，得到逐页结果、最低误差项及可选修改指令 |
+
+时间轴参数均使用毫秒。draw 适合纯图形同步预览，有视频时使用异步 seek 或 frame。用完调用 dispose 释放音视频与模型资源。
+
+~~~js
+const reel = await Yingye.createTimeline(Yingye.getProject(), {
+  width: 1280, hold: 1800, clickDelay: 600, mediaMode: 'all'
+})
+try {
+  console.table(reel.chapters)
+  const url = await reel.frame(reel.duration / 2)
+  console.log(url.slice(0, 30))
+} finally {
+  reel.dispose()
+}
+~~~
+
+compareExport 把实际截图缩放至 1280 × 720。mae 为 RGB 绝对差均值，范围 0 至 255。meanError 为其除以 255 后的结果。单像素三通道平均绝对差大于 threshold 时算作变化，默认阈值为 28。regions 和 objects 分别定位网格与对象，suggestions 给出可调用 applyPatches 的候选。多层重叠时应分别试验。
+
+~~~js
+const p = Yingye.getProject()
+const trial = await Yingye.createTrials(p, 2, actualScreenshot)
+const pptx = await Yingye.exportPptx(trial.project)
+// 用相同的目标播放器渲染对照稿，将每页截图按顺序读入 imageURLs。
+const result = await Yingye.compareTrials(trial, imageURLs)
+console.table(result.results)
+if (result.patches.length) {
+  const candidate = Yingye.applyPatches(p, result.patches)
+  console.log(Yingye.getEditability(candidate).text)
+}
+~~~
+
+
+## 源码构建与验收
+
+用 Node.js 22 构建。命令行导出和浏览器回归需要 Chrome 或 Chromium，可设置环境变量 CHROME 指向可执行文件。没有浏览器时可先运行 npx playwright-core install chromium。媒体播放回归需要浏览器支持 H.264。首次安装依赖需要网络，编辑器运行及导出均可离线。
+
+~~~sh
+npm ci
+npm run build
+npm test
+npm run export -- 工程.json 成品.pptx --png --pdf --viewer
+npm run film -- 工程.json 演示.mp4 1920 30 --media=all --hold=2000 --click-delay=600
+node build.cjs --project 工程.json 独立演示.html
+npm run release
+~~~
+
+命令行导出也接受由 article 组成的 HTML 片段。除 PPTX 外会生成同名总览 PNG 和 review.json，--png 另存逐页 1920 × 1080 预览。--pdf 和 --viewer 另存静态 PDF 及阅览 HTML。MP4 需要支持 libx264 和 AAC 的 FFmpeg，可用 FFMPEG 指定可执行文件。帧宽为 32 的倍数，帧率取 1 至 60 的整数。媒体策略为 auto、all 或 poster，默认 auto。独立演示包含编辑器、指定工程和该工程用到的内置素材。「文件 → 恢复初始演示」可重新载入初始内容。release 默认写入 .build/release。
+
+npm test 会在 .build/test 生成实际演示、截图和独立工程测试样本。可选用 .NET 8 及 Microsoft Open XML SDK 校验 Office 2019 文件结构。此项不替代真实 PowerPoint 播放测试。
+
+~~~sh
+dotnet run --project tests/openxml -- .build/test/*.pptx
+~~~
+
+## 源码导航
+
+| 模块 | 入口 |
+| --- | --- |
+| 场景、网页布局与绘制 | [scene.js](../src/scene.js)、[web.js](../src/web.js)、[vector.js](../src/vector.js)、[canvas.js](../src/canvas.js) |
+| PowerPoint 导入与导出 | [import.js](../src/import.js)、[native.js](../src/native.js)、[motion.js](../src/motion.js)、[fonts.js](../src/fonts.js) |
+| 文字、公式、表格与图表 | [art-text.js](../src/art-text.js)、[math.js](../src/math.js)、[data.js](../src/data.js) |
+| 图片与模型 | [picture.js](../src/picture.js)、[poses.js](../src/poses.js)、[model-view.js](../src/model-view.js) |
+| 编辑器 | [studio.html](../src/studio.html)、[studio.js](../src/studio.js)、[editor.js](../src/editor.js)、[controls.js](../src/controls.js) |
+| 时间轴、媒体与放映 | [timeline.js](../src/timeline.js)、[media.js](../src/media.js)、[play.js](../src/play.js) |
+| 阅读稿 | [pdf.js](../src/pdf.js)、[viewer.js](../src/viewer.js) |
+| 浏览器接口与测试 | [qa.js](../src/qa.js)、[examples.js](../src/examples.js)、[studio.cjs](../tests/studio.cjs) |

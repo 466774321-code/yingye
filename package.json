@@ -1,0 +1,21 @@
+{
+  "name": "yingye-studio",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "npm run build && node tests/studio.cjs",
+    "export": "node scripts/export.cjs",
+    "release": "npm run build && node scripts/package.cjs",
+    "film": "node scripts/film.cjs"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "pptxgenjs": "4.0.1",
+    "svgpath": "^2.6.0",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.52.0"
+  }
+}

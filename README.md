@@ -1,0 +1,90 @@
+# 映页 · Yingye
+
+用 HTML、CSS、SVG 或 JSON 设计幻灯片，在浏览器里预览和修改，再导出可在 PowerPoint 里继续编辑的 PPTX。
+
+映页可以打包成一个离线 HTML 文件。你可以自己写设计代码，也可以把「AI 设计」里的提示词交给外部模型，再把结果粘贴回来。编辑器在本地完成排版、检查和导出，无需配置模型密钥。
+
+[快速开始](#快速开始) · [10 份演示成稿](#演示作品) · [使用手册](docs/guide.md) · [浏览器 API](docs/guide.md#浏览器接口)
+
+![九份主稿封面，依次为午夜特快、字有万象、第九次日出、一叶归舟、破风、扑通、为什么日落是红色的、iPhone 18 概念发布会和字，还是图](docs/showcase.jpg)
+
+## 快速开始
+
+在项目根目录用 Node.js 22 和 npm 执行以下命令。
+
+~~~sh
+npm ci
+npm run build
+~~~
+
+用桌面版 Chrome 或 Edge 打开根目录生成的 **映页.html**。构建完成后，可以把这个文件单独复制到其他电脑上使用。
+
+- **试放映**　打开内置的「矢量与动效」，按 F5 查看平滑切换，按 Esc 返回编辑器。
+- **改现有演示**　在「文件 → 打开 JSON 或 PPTX」中选择一份[案例](examples/)。建议另存为工程 JSON，保留后续修改所需的图层和资源。
+- **写一页设计**　点击「AI 设计」，把下面的代码粘贴进去，选择「追加页面」，再点击「导出 PPTX」。
+
+~~~html
+<article data-title="潮汐" data-notes="从月亮的引力讲起。"
+         style="background:#0a1832;color:white;padding:96px">
+  <div data-id="moon" style="position:absolute;right:130px;top:120px;
+       width:460px;height:460px;border-radius:50%;
+       background:linear-gradient(145deg,#fff4c4,#fa9060 55%,#972e65)"></div>
+  <p style="font:22px Arial;letter-spacing:6px;color:#97c7ff">OCEAN STUDIES</p>
+  <h1 data-id="title" data-enter="fade" data-duration="700"
+      style="font-size:118px;margin-top:128px">潮汐</h1>
+  <p style="font-size:34px;margin-top:20px">月亮怎样牵动海洋？</p>
+</article>
+~~~
+
+每个 `<article>` 对应一张 1280 × 720 的幻灯片。在导出的 PPTX 中可以分别选中渐变圆和标题，标题带有 700 毫秒的淡入动画。
+
+## 演示作品
+
+[examples/](examples/) 收录 10 份最终 PPTX，共 115 页，每页都有演讲者备注。点击作品名进入文件页，下载原文件后放映。想快速了解引擎，建议先看《午夜特快》的运动路径和《字有万象》的可编辑文字。
+
+| 成稿 | 页数 | 可以试什么 |
+| --- | ---: | --- |
+| [午夜特快](examples/Midnight.pptx) | 11 | 从头放映。第 3 页的远山、楼群和护栏以不同速度移动。全稿使用 88 条运动路径 |
+| [字有万象](examples/Type.pptx) | 14 | 第 3 页试改霓虹标题，第 6 页拆看沿曲线排列的文字 |
+| [第九次日出](examples/Dawn.pptx) | 10 | 第 2 页旋转飞船模型，听第 5、9 页的两次呼号 |
+| [一叶归舟](examples/Scroll.pptx) | 10 | 从第 10 页点选景别，沿水墨长卷游览八景 |
+| [破风](examples/Split.pptx) | 11 | 第 3 至 5 页观察同一辆自行车在不同角度的结构 |
+| [扑通！](examples/Plop.pptx) | 10 | 在第 3 页选择口味，进入不同产品分支 |
+| [为什么日落是红色的？](examples/Sunset.pptx) | 16 | 第 8 至 10 页切换空气量，第 12 页回答火星日落问题 |
+| [字，还是图？](examples/Research.pptx) | 18 | 第 7 页打开散点图的内嵌工作簿，第 14 页查看艺术字渲染实验 |
+| [iPhone 18 概念发布会](examples/iPhone18.pptx) | 12 | 第 4 页旋转模型，第 9 页点击播放海面短片。外观与功能均为非官方概念设计 |
+| [扑通 · 罐身展开图](examples/Plop-Labels.pptx) | 3 | 在编辑视图中取消组合，修改包装插画和配色 |
+
+## 工作原理
+
+1. **排版**　[网页解析器](src/web.js)把受支持的 HTML 和 CSS 放入隔离的页面区域，读取浏览器算出的尺寸、位置与样式。SVG 路径和 JSON 图层也进入同一套[场景图](src/scene.js)。
+2. **预览与检查**　[Canvas 渲染器](src/canvas.js)绘制页面，[时间轴](src/timeline.js)计算动画与媒体进度。[检查接口](src/qa.js)能定位越界、文字重叠和对比度问题，也能将实际放映截图与预览逐区域比较。
+3. **写入 PowerPoint**　[导出引擎](src/native.js)先用 PptxGenJS 建立文档，再写入 Office Open XML 对象、[动画与转场](src/motion.js)、图表工作簿和媒体。文本、路径、表格、图表等可以分别编辑。
+
+默认的「智能平衡」按对象选择导出方式。例如带背景模糊的装饰层可以局部转图，独立标题仍是文本框。选「编辑优先」会简化部分效果，选「视觉优先」可能将更多对象转图。转图后的像素不能逐个编辑。
+
+## 命令行与测试
+
+命令行和测试需要 Chrome 或 Chromium。可用环境变量 `CHROME` 指向浏览器可执行文件。构建后，把上面的 HTML 存为 `slide.html`，即可从命令行导出。
+
+~~~sh
+npm run export -- slide.html .build/tide.pptx --pdf --viewer
+npm test
+npm run release
+~~~
+
+- `export` 同时生成总览 PNG 和检查报告。输入也可以是已保存的工程 JSON。
+- `test` 构建离线版并运行浏览器回归测试。媒体测试需要浏览器支持 H.264。
+- `release` 在 `.build/release/` 生成独立编辑器 `Yingye.html` 和包含源码、文档及成稿的 `Yingye-source.zip`。
+
+更多用法见[工程格式](docs/guide.md#工程与导出)、[浏览器接口](docs/guide.md#浏览器接口)和[视频导出与文件校验](docs/guide.md#源码构建与验收)。
+
+## 兼容性与素材
+
+- 仅解析受支持的 HTML 和 CSS。脚本、外部样式表和远程图片不会执行或加载。导入第三方 PPTX 时，复杂母版、字体、艺术字、三维模型和动效可能发生变化。正式演示前请在目标播放器中检查。
+- 展示文稿的画面、三维模型和声音由项目自行生成。科普稿的资料来源见第 15 页。编辑器另带两套早期示例，它们使用的 Unsplash 和 Apple Newsroom 照片来源记录在 [build.cjs](build.cjs) 中。
+- 依赖版本见 [package-lock.json](package-lock.json)。离线文件内附主要依赖的许可文本。分发自有演示前，请核对其中图片、字体和媒体的使用授权。
+
+## 许可证
+
+项目使用 [MIT 许可证](LICENSE)。第三方依赖及素材保留各自的许可条款。
