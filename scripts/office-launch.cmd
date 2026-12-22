@@ -41,6 +41,7 @@ const fs=require('node:fs')
 const path=require('node:path')
 const os=require('node:os')
 const https=require('node:https')
+const {X509Certificate}=require('node:crypto')
 const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline/promises')
 const kit=__YINGYE_PLAYER__
@@ -49,9 +50,9 @@ const manifest=path.join(home,'manifest.xml')
 const certDir=path.join(os.homedir(),'.office-addin-dev-certs')
 const cert=path.join(certDir,'localhost.crt'),key=path.join(certDir,'localhost.key')
 const windows=process.platform==='win32'
-function execute(cmd,args,cwd){
+function execute(cmd,args,cwd,options={}){
   return new Promise((resolve,reject)=>{
-    const child=spawn(cmd,args,{cwd,stdio:'inherit'})
+    const child=spawn(cmd,args,{cwd,stdio:'inherit',...options})
     child.once('error',reject)
     child.once('exit',code=>code===0?resolve():reject(Error('操作失败，请检查上方提示。')))
   })
@@ -61,11 +62,11 @@ function office(...args){
 }
 // Only reuse a matching player signed by our local development certificate.
 // Never send a slide, a file name, or user code to the listener.
-function runningPlayer(){
+function matchesPlayerFile(name){
   return new Promise(resolve=>{
-    const expected=Buffer.from(kit.web['/index.html'][1])
+    const expected=Buffer.from(kit.web[name][1])
     const ca=path.join(certDir,'ca.crt')
-    https.get('https://localhost:3000/index.html',{
+    https.get('https://localhost:3000'+name,{
       family:4,agent:false,signal:AbortSignal.timeout(1600),
       ca:fs.readFileSync(fs.existsSync(ca)?ca:cert),allowPartialTrustChain:true
     },res=>{
@@ -81,15 +82,48 @@ function runningPlayer(){
     }).on('error',()=>resolve(false))
   })
 }
+async function runningPlayer(){
+  return await matchesPlayerFile('/index.html')&&await matchesPlayerFile('/runtime.js')
+}
+function currentCertificate(){
+  if(!fs.existsSync(cert)||!fs.existsSync(key))return false
+  try{
+    const info=new X509Certificate(fs.readFileSync(cert)),now=Date.now()
+    if(Date.parse(info.validFrom)<=now&&Date.parse(info.validTo)>now)return true
+  }catch{}
+  console.log('本机开发证书已过期或不可用，请检查系统时间或输入 Y 重新配置。')
+  return false
+}
+async function ask(prompt){
+  const rl=createInterface({input:process.stdin,output:process.stdout})
+  try{return (await rl.question(prompt)).trim()}
+  finally{rl.close()}
+}
+async function selectSlides(){
+  const files=fs.readdirSync(__dirname,{withFileTypes:true})
+    .filter(f=>f.isFile()&&!/^(?:~\$|\.)/.test(f.name)&&/\.pptx$/i.test(f.name))
+    .map(f=>f.name).sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}))
+  const standard=files.find(f=>f.toLowerCase()==='slides.pptx')
+  if(standard||files.length<2)return standard||files[0]
+  console.log('同目录下有多份文稿：')
+  files.forEach((name,i)=>console.log('  '+(i+1)+'. '+name))
+  const answer=await ask('输入要打开的序号，直接回车可稍后在 PowerPoint 中自行打开。 ')
+  if(/^\d+$/.test(answer))return files[Number(answer)-1]
+}
 async function openSlides(){
-  if(!fs.existsSync(path.join(__dirname,'slides.pptx'))){
+  const file=await selectSlides()
+  if(!file){
     console.log('请在 PowerPoint 中打开你的交互 PPTX。')
     return
   }
+  const full=path.join(__dirname,file)
+  console.log('正在打开 '+file)
   try{
-    if(windows)await execute('cmd.exe',['/d','/c','start','""','powerpnt.exe','slides.pptx'],__dirname)
-    else await execute('open',['-a','Microsoft PowerPoint','slides.pptx'],__dirname)
-  }catch{console.log('请手动用 Microsoft PowerPoint 打开同目录的 slides.pptx。')}
+    // Keep the command constant. cmd expands the quoted path exactly once.
+    if(windows)await execute('cmd.exe',['/d','/v:off','/c','start "" powerpnt.exe "%YY_DECK%"'],__dirname,
+      {windowsVerbatimArguments:true,env:{...process.env,YY_DECK:full}})
+    else await execute('open',['-a','Microsoft PowerPoint',full],__dirname)
+  }catch{console.log('请手动用 Microsoft PowerPoint 打开同目录的 '+file+'。')}
 }
 function serve(){
   const server=https.createServer({cert:fs.readFileSync(cert),key:fs.readFileSync(key)},(req,res)=>{
@@ -109,18 +143,18 @@ async function main(){
   if(process.argv.includes('--serve')){await serve();console.log('https://localhost:3000/');return}
   if(!windows&&process.platform!=='darwin')throw Error('请使用 Windows 或 macOS 桌面版 PowerPoint。')
   const registered=fs.existsSync(manifest)&&fs.readFileSync(manifest,'utf8')===kit.manifest
-  const ready=fs.existsSync(cert)&&fs.existsSync(key)&&registered
+  const ready=currentCertificate()&&registered
   if(ready&&await runningPlayer()){
     console.log('已连接当前映页播放器。同一台电脑上的多份演示可以共用这个窗口。')
     return openSlides()
   }
   console.log('首次配置将通过 npm 使用微软工具安装本机 HTTPS 开发证书并注册 PowerPoint 测试加载项。')
   console.log('配置位置为 '+home+'。需要联网，只在允许安装加载项的电脑上继续。')
-  const rl=createInterface({input:process.stdin,output:process.stdout})
-  const answer=(await rl.question(ready?'按回车启动，Y 重新配置，U 注销加载项，Q 退出。 ':'输入 Y 同意首次配置并启动，直接回车取消。 ')).trim().toLowerCase()
-  rl.close()
+  const prompt=ready?'按回车启动，Y 重新配置，U 注销加载项，Q 退出。 ':
+    registered?'输入 Y 重新配置并启动，U 注销加载项，直接回车退出。 ':'输入 Y 同意首次配置并启动，直接回车取消。 '
+  const answer=(await ask(prompt)).toLowerCase()
   const settings='office-addin-dev-settings@4.0.1'
-  if(ready&&answer==='u'){
+  if(registered&&answer==='u'){
     await office(settings,'unregister','manifest.xml')
     fs.unlinkSync(manifest)
     console.log('已注销。共享开发证书已保留。如无其他项目使用，可执行 npx office-addin-dev-certs uninstall。')

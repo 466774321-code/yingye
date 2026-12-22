@@ -200,13 +200,13 @@ HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在
 导出时默认选择「新电脑」。把 ZIP 解压到本地，保留同目录的两个文件。需要支持并允许[内容加载项](https://learn.microsoft.com/zh-cn/office/dev/add-ins/design/content-add-ins)的 Windows 桌面版 Microsoft PowerPoint。
 
 - **Start-Windows.cmd** 是多份文稿共用的播放器。双击启动。如果没有 Node.js 22 或更新版及 npm，可在确认后下载[官方便携版](https://nodejs.org/en/download/archive/v22.24.0)。脚本校验 SHA-256，把运行环境放在当前用户目录，不修改系统 PATH。
-- **slides.pptx** 保存原生对象、每个网页的源码或网址以及兼容封面。无需附带 HTML 或 JSON。播放器启动后尝试自动打开这份文稿。改过文件名时，请自行使用 PowerPoint 打开。
+- **slides.pptx** 保存原生对象、每个网页的源码或网址以及兼容封面。无需附带 HTML 或 JSON。启动器优先打开 slides.pptx。改名后，若同目录只有一份 PPTX，就自动打开该文件。多份文稿时输入序号选择，或直接回车后在 PowerPoint 中打开。Office 锁文件不参与选择。
 
 第一次按提示确认后，启动器通过 npm 调用微软的开发工具安装本机 HTTPS 开发证书、注册测试加载项，并把清单保存在 `%LOCALAPPDATA%\Yingye\PowerPoint`。只在允许这些操作的电脑上使用，需要能访问微软 Office.js。放映时保留启动器窗口。看到「启动交互」后即可操作。若只看到封面或加载错误，请确认使用了交互版文稿、播放器仍在运行，且 PowerPoint 允许加载项。组织限制侧载时，请联系管理员部署加载项，或导出离线交互 HTML。
 
 所有网页共用 `https://localhost:3000/index.html`。服务仅监听本机回环地址，提供通用播放器及图标。每个网页对象独立保存自己的 [Office 设置](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/persisting-add-in-state-and-settings)。同页、跨页和多份文稿都可共用这个端口。已有播放器运行时，可直接打开后续的交互 PPTX。其他程序占用 3000 端口时请先处理端口冲突。
 
-结束放映后在启动窗口按 Ctrl+C。下次启动按回车继续，或输入 Y 重新配置。需要注销时先停止播放器，再启动并输入 U。开发证书可能被其他项目共用。确认无需保留后，可在有 npm 的终端中运行 `npx office-addin-dev-certs uninstall`。
+结束放映后在启动窗口按 Ctrl+C。下次启动按回车继续，或输入 Y 重新配置。检测到本机开发证书过期时会提示重新配置。需要注销时先停止播放器，再启动并输入 U。开发证书可能被其他项目共用。确认无需保留后，可在有 npm 的终端中运行 `npx office-addin-dev-certs uninstall`。
 
 ### 验收与部署
 

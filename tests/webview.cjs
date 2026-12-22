@@ -4,6 +4,8 @@ const path=require('node:path')
 const {pathToFileURL}=require('node:url')
 const {execFileSync}=require('node:child_process')
 const JSZip=require('jszip')
+const vm=require('node:vm')
+const {EventEmitter}=require('node:events')
 const {withStudio}=require('../scripts/browser.cjs')
 
 const dir=path.resolve(__dirname,'../.build/test/webview')
@@ -16,6 +18,40 @@ async function launcher(zip){
   assert.match(code,/node.exe "%~f0"\r\n/)
   assert.doesNotMatch(code,/__YINGYE_PLAYER__/)
   return JSON.parse(code.match(/^const kit=(.+)$/m)[1])
+}
+async function launcherFiles(){
+  // Test the repository's own .cmd template. Stub file selection and the
+  // Windows process boundary so these cases run without Office or a network.
+  const template=fs.readFileSync(path.resolve(__dirname,'../scripts/office-launch.cmd'),'utf8')
+  const program=template.slice(0,template.lastIndexOf('main().catch'))+'\nopenSlides()'
+  async function open(names,answer=''){
+    let call
+    const mock={
+      'node:fs':{readdirSync:()=>names.map(name=>({name,isFile:()=>true}))},
+      'node:path':path.win32,
+      'node:readline/promises':{createInterface:()=>({question:async()=>answer,close(){}})},
+      'node:child_process':{spawn(cmd,args,options){
+        call={cmd,args:Array.from(args),file:options.env.YY_DECK}
+        const child=new EventEmitter()
+        queueMicrotask(()=>child.emit('exit',0))
+        return child
+      }}
+    }
+    await vm.runInNewContext(program,{require:name=>mock[name]||require(name),__dirname:'C:\\课件',
+      process:{platform:'win32',env:{}},console:{log(){}},__YINGYE_PLAYER__:{}})
+    return call
+  }
+  const renamed='物理 & 化学 (A) 50%!.PPTX'
+  const result=await open(['~$tmp.pptx','.ignored.pptx','readme.txt',renamed])
+  assert.equal(result.file,'C:\\课件\\'+renamed)
+  assert.equal(result.cmd,'cmd.exe')
+  assert.deepEqual(result.args,['/d','/v:off','/c','start "" powerpnt.exe "%YY_DECK%"'])
+  assert.equal((await open([renamed,'slides.pptx'])).file,'C:\\课件\\slides.pptx')
+  const several=['10 实验.pptx','2 实验.pptx']
+  assert.equal((await open(several,'2')).file,'C:\\课件\\10 实验.pptx')
+  for(const answer of ['','0','3','other'])assert.equal(await open(several,answer),undefined)
+  assert.equal(await open([]),undefined)
+  ok(true,'Windows 启动器识别改名后的 PPTX、忽略锁文件，多份文稿按序号选择')
 }
 
 async function editor(page){
@@ -365,6 +401,7 @@ async function online(page){
 
 async function suite(page){
   page.setDefaultTimeout(6000)
+  await launcherFiles()
   await editor(page)
   await sourceAndShow(page)
   await addin(page)
