@@ -117,6 +117,7 @@ if(starterProject){
   ensureValid(project)
 }
 $('sampleDesign').onclick=()=>loadProject(designStudy)
+$('sampleTriggers').onclick=()=>{loadProject(clickStudy);panel='motion';edit()}
 $('sampleStory').onclick=()=>loadProject(demo)
 $('sampleLaunch').onclick=()=>loadProject(launch)
 $('save').onclick=()=>save(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),project.name+'.json')

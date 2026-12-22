@@ -69,8 +69,8 @@ function movePage(delta){
   project.slides.splice(dest,0,item)
   go(dest,true)
 }
-function newLayers(layers){
-  const out=copyTree(layers),refs=new Map()
+function newLayers(layers,refs=new Map()){
+  const out=copyTree(layers)
   walk(out,l=>{const id=uid();refs.set(l.id,id);l.id=id;delete l.morph})
   walk(out,l=>{if(l.from) l.from=refs.get(l.from);if(l.to) l.to=refs.get(l.to)})
   return out
@@ -121,6 +121,7 @@ function shiftLayer(delta){
 function removeLayers(){
   const refs=selectedRefs().filter(r=>!r.l.locked)
   if(!refs.length) return
+  if(usedInInteraction(slideNow(),refs.map(r=>r.l)))return notify('请先在动效面板移除关联的对象交互，再删除对象')
   mutate(()=>{
     for(const r of refs) r.list.splice(r.list.indexOf(r.l),1)
     chosen=[]
@@ -129,9 +130,15 @@ function removeLayers(){
 function duplicateLayers(){
   const refs=selectedRefs()
   if(!refs.length) return
-  const layers=newLayers(refs[0].list.filter(l=>chosen.includes(l.id)))
+  const remap=new Map()
+  const layers=newLayers(refs[0].list.filter(l=>chosen.includes(l.id)),remap)
+  const actions=copiedInteractions(slideNow().interactions,remap)
   for(const l of layers){l.x+=16;l.y+=16;l.locked=false}
-  mutate(()=>{refs[0].list.push(...layers);chosen=layers.map(l=>l.id)})
+  mutate(()=>{
+    refs[0].list.push(...layers)
+    if(actions.length)slideNow().interactions.push(...actions)
+    chosen=layers.map(l=>l.id)
+  })
 }
 function groupSelection(){
   const refs=selectedRefs()
@@ -151,6 +158,7 @@ function ungroupSelection(){
   const ref=layerRef(chosen[0])
   if(!ref||ref.l.type!=='group'||ref.l.locked) return
   const {l:g,list}=ref
+  if(usedInInteraction(slideNow(),[g],false))return notify('请先移除此组合上的对象交互')
   const m=childrenMatrix(g)
   const layers=g.children.map(raw=>{
     const l=copyTree(raw)

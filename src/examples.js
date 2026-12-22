@@ -60,3 +60,41 @@ const designStudy=(()=>{
     ]}
   ]}
 })()
+
+// No external runtime, hyperlinks or macros. The first slide separates the
+// click source from a single initially hidden, editable text shape.
+const clickStudy=(()=>{
+  const ink='#151C40',white='#FFFFFF',purple='#5943D3',mint='#5BF2CF',grey='#C7CDEF'
+  function text(id,text,x,y,w,size,color,bold=false,props={}){
+    return {id,type:'text',text,x,y,w,h:Math.round(size*1.36),size,color,bold,wrap:false,valign:'middle',...props}
+  }
+  function circle(id,name,x,y,d,color){
+    return {type:'ellipse',id,name,x,y,w:d,h:d,color}
+  }
+  const on=(id,sourceId,...effects)=>({id,mode:'once',on:{event:'click',sourceId},effects})
+  return {name:'点击 · 同页显现',slides:[
+    {id:'reveal',type:'canvas',bg:ink,title:'单个对象触发',advanceOnClick:false,
+      notes:'放映后先点空白，画面保持不变。点击左侧圆点，右侧显示可编辑文字。重复点击不会翻页。按右方向键继续。',
+      layers:[
+        text('label','映页    /    对象交互                                          01    单个触发源',72,53,1136,20,grey,true),
+        text('title','点击圆点，显示隐藏的文字',69,137,1150,55,white,true),
+        circle('button','薄荷色圆点',125,306,208,mint),
+        {id:'line',type:'rect',x:400,y:408,w:130,h:3,color:'#636C96'},
+        text('detail','我仍然是可编辑的文字。',590,375,650,46,mint,true),
+        text('hint','请点击圆点，再按右方向键继续。',72,626,1114,21,grey)
+      ],interactions:[on('show-detail','button',{targetId:'detail',type:'appear'})]},
+    {id:'independent',type:'canvas',bg:'#F5F5FC',title:'并行动作与主动画',advanceOnClick:false,
+      notes:'点击两个圆点，顺序任意。左侧同时显现文字与线条。右侧独立触发文字。按一次右方向键检查主动画仍未被消费。',
+      layers:[
+        text('label','映页    /    对象交互                                          02    独立触发源',72,53,1136,20,purple,true),
+        text('title','两个圆点，各自控制一组内容',69,137,1150,55,ink,true),
+        circle('left','紫色圆点',90,302,145,purple),circle('right','绿色圆点',685,302,145,'#007268'),
+        text('left-info','先点哪边都可以',266,345,379,34,purple,true),
+        {id:'accent',type:'rect',x:269,y:410,w:268,h:6,color:purple},
+        text('right-info','互不影响',871,345,333,34,'#007268',true),
+        text('step','主动画仍然独立，点击圆点没有消耗这一步。',72,517,1116,32,ink,true,{animation:{type:'fade',trigger:'click',duration:300}}),
+        text('hint','分别点两个圆点，再按右方向键播放主动画。',72,626,1120,21,'#4E5278')
+      ],interactions:[on('open-left','left',{targetId:'left-info',type:'fade',duration:300},{targetId:'accent',type:'wipe',direction:'right',duration:440,delay:100}),
+        on('open-right','right',{targetId:'right-info',type:'fade',duration:360})]}
+  ]}
+})()

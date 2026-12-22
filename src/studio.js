@@ -100,7 +100,7 @@ function resolveDesign(layers,p,prefix='',stack=[]){
 function layout(s,i,p=project){
   try{
     const raw=s.type==='html'?webLayout(s,p):s.type==='canvas'?s:autoPage(s,i,p.theme||'pine')
-    if(s.type==='html'&&(!p.master||s.master===false)) return raw
+    if(s.type==='html'&&(!p.master||s.master===false)) return withInteractions(raw,s,p)
     const base=p.master&&s.master!==false?resolveDesign(p.master,p,'master/').map(l=>({...l,locked:true,master:true})):[]
     const own=s.type==='html'?raw.layers.map(editable):raw.layers
     const layers=base.concat(p.components||p.design?resolveDesign(own,p):own)
@@ -108,7 +108,7 @@ function layout(s,i,p=project){
     const result=canvasLayout({type:raw.type,bg,layers},p)
     if(raw.issues) result.issues.push(...raw.issues)
     if(raw.warnings) result.warnings.push(...raw.warnings)
-    return result
+    return withInteractions(result,s,p)
   }catch(e){return {type:'canvas',bg:'#FFFFFF',layers:[],issues:[e.message],warnings:[]}}
 }
 function inspect(p){

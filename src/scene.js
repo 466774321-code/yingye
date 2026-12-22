@@ -452,5 +452,5 @@ function asCanvas(s,i=current,p=project){
   const l=layout(s,i,p)
   if(l.issues.length) throw Error(l.issues.join('\n'))
   const {id,title,notes,transition,direction,duration,advance,advanceOnClick}=s
-  return {id,title,notes,transition,direction,duration,advance,advanceOnClick,master:false,type:'canvas',bg:l.bg,layers:l.layers.map(editable)}
+  return {id,title,notes,transition,direction,duration,advance,advanceOnClick,...(s.interactions?{interactions:structuredClone(s.interactions)}:{}),master:false,type:'canvas',bg:l.bg,layers:l.layers.map(editable)}
 }

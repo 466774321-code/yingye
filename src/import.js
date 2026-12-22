@@ -331,6 +331,7 @@ async function importPptx(file){
     const animation=new Map()
     let lastStart=0,groupEnd=0,order=0
     for(const ct of page.getElementsByTagNameNS('*','cTn')){
+      if(ct.closest('[nodeType="interactiveSeq"]'))continue
       const cls=attr(ct,'presetClass')
       if(cls==='mediacall'&&/^play/i.test(attr(desc(ct,'cmd'),'cmd'))&&['withEffect','afterEffect'].includes(attr(ct,'nodeType'))){
         const id=attr(desc(ct,'spTgt'),'spid')
@@ -546,6 +547,7 @@ async function importPptx(file){
       }
     }
     if(inherited.size)compactLinks(layers)
+    const interactions=readObjectTriggers(page,layers,localKeys,warn)
     const notesPath=[...rels.values()].find(r=>r.kind==='notesSlide')?.file
     let notes=''
     if(notesPath){
@@ -558,7 +560,7 @@ async function importPptx(file){
     const transition=timing?.firstElementChild?.localName
     const advance=timing?.hasAttribute('advTm')?num(timing,'advTm'):undefined
     const duration=Number(timing?.getAttributeNS('http://schemas.microsoft.com/office/powerpoint/2010/main','dur'))
-    slides.push({id:pageId,title:attr(desc(page,'cSld'),'name'),type:'canvas',master:attr(page.documentElement,'showMasterSp')==='0'?false:undefined,bg:fromOOXMLFill(desc(page,'bgPr'),theme).color||theme.bg1||'#FFFFFF',layers,notes,
+    slides.push({id:pageId,...(interactions.length?{interactions}:{}),title:attr(desc(page,'cSld'),'name'),type:'canvas',master:attr(page.documentElement,'showMasterSp')==='0'?false:undefined,bg:fromOOXMLFill(desc(page,'bgPr'),theme).color||theme.bg1||'#FFFFFF',layers,notes,
       advance:advance>=0&&advance<=3600000?advance:undefined,duration:duration>0?duration:undefined,
       advanceOnClick:['0','false'].includes(attr(timing,'advClick'))?false:undefined,
       direction:({l:'left',r:'right',u:'up',d:'down'})[attr(timing?.firstElementChild,'dir')],

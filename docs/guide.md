@@ -55,6 +55,35 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 
 从「文件 → 追加 JSON、HTML 或 PPTX」插入另一份工程。追加时会重映射冲突页 ID、内部链接和同名素材，按原工程解析样式、组件与母版。遇到内容不同的同名字体文件会提示先统一字体。建议保存原始工程，方便回到独立母版和组件定义。
 
+### 单击对象显现
+
+在「文件 → 单击对象显现」打开两页内置示例。按 F5 放映。先点第一页的圆点，右边显示文字。到第二页，分别点绿、紫两个圆点，再按一次方向右键，检查主动画是否仍独立。编辑视图会显示所有对象。
+
+在自由画布的「动效 → 单击对象触发」选择触发源、目标和效果，点「添加单击触发」。再选同一个源即可添加其他目标。支持出现、淡入、擦入、消失、淡出和擦出。可以设延迟、时长和擦除方向。源与所有目标一起复制时，副本只控制副本。删除对象前先移除绑定。
+
+下面是一份完整的工程。也可以在排版 HTML 的 `article` 上用 `data-interactions` 传入同样的数组，用 `data-id` 标记对象，设置 `data-advance-on-click="false"`。
+
+~~~json
+{
+  "name": "单击显现",
+  "slides": [{
+    "id": "first", "type": "canvas", "advanceOnClick": false,
+    "layers": [
+      {"id":"dot","type":"ellipse","x":150,"y":250,"w":160,"h":160,"color":"#5943D3"},
+      {"id":"note","type":"text","text":"点亮了","size":64,"x":440,"y":290,"w":680,"h":96}
+    ],
+    "interactions": [{
+      "id":"reveal","on":{"event":"click","sourceId":"dot"},"mode":"once",
+      "effects":[{"targetId":"note","type":"fade","duration":300}]
+    }]
+  }]
+}
+~~~
+
+同一个源只建立一组动作，一个目标只归属于一组。源、目标与主动画分开设置。请避免把按钮与其他对象叠放。母版、隐藏对象、媒体、模型、网页和将被转图的图层不能直接参与。主动画的 `trigger: "click"` 仍表示下一步。
+
+普通 PPTX 使用 PowerPoint [对象触发序列](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.timeline.interactivesequences)，无需宏或播放器。运行 `npm run demo:triggers` 可生成 `dist/Triggers/Triggers.pptx` 与原始工程。此功能为实验性支持。已在映页和 LibreOffice Impress 25.8 中检查指定对象的首次点击。Impress 可能在空白处或第二次点击时推进放映。桌面版 PowerPoint 仍需按目标版本验证，不能用结构校验替代。导入遇到无法识别的序列会提示并保留静态对象，建议原文件另存。
+
 ### 统计表生成汇报
 
 选择「文件 → 导入统计表 · 生成汇报」或「更多插入工具 → 统计表生成汇报」。点击「国家统计局示例」查看[三页成稿](../examples/Statistics.pptx)的输入和预览。示例整理自国家统计局各年《居民收入和消费支出情况》，可分别核对 [2021 年](https://www.stats.gov.cn/sj/zxfb/202302/t20230203_1901342.html)、[2022 年](https://www.stats.gov.cn/sj/zxfb/202302/t20230203_1901715.html)、[2023 年](https://www.stats.gov.cn/sj/zxfb/202401/t20240116_1946622.html)、[2024 年](https://www.stats.gov.cn/zwfwck/sjfb/202501/t20250117_1958325.html)和 [2025 年](https://www.stats.gov.cn/sj/zxfb/202601/t20260119_1962321.html)原文。金额以元计，名义增速采用当年公布值。

@@ -138,22 +138,19 @@ function transitionXML(s){
     (t==='fade'?'<p:fade/>':'<p:'+t+' dir="'+dir+'"/>')+'</p:transition></mc:Choice><mc:Fallback><p:transition spd="'+speed+'"'+advance+'>'+
     (t==='fade'?'<p:fade/>':'<p:'+t+' dir="'+dir+'"/>')+'</p:transition></mc:Fallback></mc:AlternateContent>'
 }
-function timingXML(layers,ids){
+function timingXML(layers,ids,interactions=[]){
   const effects=timeline({layers}).ordered,media=[]
   walk(layers,l=>{
     const id=ids.get(l.id)
     if(l.type==='media') media.push({id,type:l.src.startsWith('data:audio')?'audio':'video',volume:l.volume??.8,auto:l.autoplay,delay:l.mediaDelay||0})
   })
-  if(!effects.length&&!media.length) return ''
+  if(!effects.length&&!media.length&&!interactions.length) return ''
   let number=2
   const next=()=>++number
   const target=id=>'<p:tgtEl><p:spTgt spid="'+id+'"/></p:tgtEl>'
   const when=delay=>'<p:stCondLst><p:cond delay="'+delay+'"/></p:stCondLst>'
   const prop=name=>'<p:attrNameLst><p:attrName>'+name+'</p:attrName></p:attrNameLst>'
-  const steps=[]
-  for(const {layer,effect:a,click,start:delay,duration:dur} of effects){
-    if(!steps.length||click) steps.push({click,items:[]})
-    const batch=steps.at(-1)
+  function writeEffect({layer,effect:a,click,start:delay,duration:dur}){
     const preset={appear:1,fade:10,left:2,rise:2,zoom:23,move:0,spin:8,scale:6,wipe:22,fadeOut:10,wipeOut:22,hide:1}[a.type]
     const cls=a.type==='move'?'path':entryMotion(a.type)?'entr':exitMotion(a.type)?'exit':'emph'
     const direction=directionOf(a)
@@ -187,8 +184,13 @@ function timingXML(layers,ids){
         '<p:tav tm="0"><p:val><p:strVal val="#'+axis+off+'"/></p:val></p:tav>'+
         '<p:tav tm="100000"><p:val><p:strVal val="#'+axis+'"/></p:val></p:tav></p:tavLst></p:anim>'
     }
-    batch.items.push('<p:par><p:cTn id="'+id+'" dur="'+dur+'" presetID="'+preset+'" presetClass="'+cls+'" presetSubtype="'+subtype+'" fill="hold" nodeType="'+nt+'">'+
-      when(delay)+'<p:childTnLst>'+(cls==='entr'?visible:'')+effect+(cls==='exit'?hidden:'')+'</p:childTnLst></p:cTn></p:par>')
+    return '<p:par><p:cTn id="'+id+'" dur="'+dur+'" presetID="'+preset+'" presetClass="'+cls+'" presetSubtype="'+subtype+'" fill="hold" nodeType="'+nt+'">'+
+      when(delay)+'<p:childTnLst>'+(cls==='entr'?visible:'')+effect+(cls==='exit'?hidden:'')+'</p:childTnLst></p:cTn></p:par>'
+  }
+  const steps=[]
+  for(const item of effects){
+    if(!steps.length||item.click)steps.push({click:item.click,items:[]})
+    steps.at(-1).items.push(writeEffect(item))
   }
   const calls=media.filter(m=>m.auto)
   if(calls.length&&(!steps.length||steps[0].click)) steps.unshift({click:false,items:[]})
@@ -197,11 +199,26 @@ function timingXML(layers,ids){
     steps[0].items.unshift('<p:par><p:cTn id="'+next()+'" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="withEffect">'+
       when(Math.round(m.delay))+'<p:childTnLst>'+cmd+'</p:childTnLst></p:cTn></p:par>')
   }
-  const seq=steps.map(group=>'<p:par><p:cTn id="'+next()+'" fill="hold">'+when(group.click?'indefinite':0)+
-    '<p:childTnLst><p:par><p:cTn id="'+next()+'" fill="hold">'+when(0)+'<p:childTnLst>'+group.items.join('')+'</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>').join('')
+  const batchXML=group=>'<p:par><p:cTn id="'+next()+'" fill="hold">'+when(group.click?'indefinite':0)+
+    '<p:childTnLst><p:par><p:cTn id="'+next()+'" fill="hold">'+when(0)+'<p:childTnLst>'+group.items.join('')+'</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>'
+  const seq=steps.map(batchXML).join('')
   const event=key=>'<p:'+key+'CondLst><p:cond evt="on'+(key==='prev'?'Prev':'Next')+'" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:'+key+'CondLst>'
-  const main=seq?'<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'+seq+'</p:childTnLst></p:cTn>'+event('prev')+event('next')+'</p:seq>':''
+  const main=seq||interactions.length?'<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq">'+
+    (seq?'<p:childTnLst>'+seq+'</p:childTnLst>':'')+'</p:cTn>'+event('prev')+event('next')+'</p:seq>':''
+  const triggers=interactions.map(a=>{
+    const source=ids.get(a.on.sourceId)
+    if(!source||a.effects.some(e=>!ids.has(e.targetId)))throw Error('交互对象在导出时丢失，请检查转图设置')
+    const condition='<p:cond evt="onClick" delay="0">'+target(source)+'</p:cond>'
+    const items=a.effects.map((effect,i)=>writeEffect({
+      layer:{id:effect.targetId},effect,click:i===0,start:Math.round(effect.delay||0),
+      duration:['appear','hide'].includes(effect.type)?1:cycleLength(effect)
+    }))
+    return '<p:seq concurrent="1" nextAc="seek"><p:cTn id="'+next()+'" restart="never" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">'+
+      '<p:stCondLst>'+condition+'</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync>'+
+      '<p:childTnLst>'+batchXML({click:false,items})+'</p:childTnLst></p:cTn>'+
+      '<p:nextCondLst>'+condition+'</p:nextCondLst></p:seq>'
+  }).join('')
   const playback=media.map(m=>'<p:'+m.type+'><p:cMediaNode vol="'+pct(m.volume)+'"><p:cTn id="'+next()+'" fill="hold" display="0">'+when('indefinite')+'</p:cTn>'+target(m.id)+'</p:cMediaNode></p:'+m.type+'>').join('')
   return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'+
-    main+playback+'</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>'
+    main+triggers+playback+'</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>'
 }

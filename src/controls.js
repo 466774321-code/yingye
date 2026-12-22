@@ -559,7 +559,7 @@ function editLayer(t){
     help('放映时点按对象才会打开外部网页。应用后替换已有的页内跳转。',origin)
   }
   field(ed,'对象名称','text',t.name||'',v=>t.name=v)
-  if(!refs[0].parent&&!t.from&&!t.to&&t.type!=='use'){
+  if(!refs[0].parent&&!t.from&&!t.to&&t.type!=='use'&&!usedInInteraction(slideNow(),[t])){
     action(ed,'移到共享母版',()=>mutate(()=>{
       const [shared]=newLayers([t])
       project.master??=[]
@@ -664,6 +664,65 @@ function layersPanel(s){
   add(s.layers,0)
   if(!n) help('此页还没有对象')
 }
+function interactionPanel(s){
+  const wrap=node('details',ed)
+  wrap.open=!!s.interactions?.length
+  node('summary',wrap,'单击对象触发 · '+(s.interactions?.length||0)+' 组')
+  if(s.type!=='canvas'){
+    help('转为自由画布后可编辑对象触发器。',wrap)
+    return
+  }
+  const labels=new Map()
+  walk(s.layers,l=>{
+    if(l.id&&!l.hidden&&!['media','model3d','webview'].includes(l.type)){
+      const title=layerTitle(l).slice(0,22)
+      labels.set(l.id,title+' · '+l.id.slice(-8))
+    }
+  })
+  const name=id=>labels.get(id)||id
+  for(const [i,act] of (s.interactions||[]).entries()){
+    const block=node('div',wrap)
+    node('strong',block,'点击 '+name(act.on.sourceId))
+    for(const [j,effect] of act.effects.entries()){
+      const item=row(block,'tools')
+      const b=action(item,name(effect.targetId),()=>choose(effect.targetId))
+      b.title='选中目标'
+      action(item,'移除',()=>mutate(()=>{
+        act.effects.splice(j,1)
+        if(!act.effects.length)s.interactions.splice(i,1)
+        if(!s.interactions.length)delete s.interactions
+      }))
+      field(block,'触发效果','select',effect.type,v=>{
+        effect.type=v
+        if(!['wipe','wipeOut'].includes(v))delete effect.direction
+      },{values:objectEffectNames,rebuild:true})
+      const times=row(block,'numbers')
+      numeric(times,'延时（毫秒）',effect,'delay',effect.delay||0,0,3600000)
+      if(!['appear','hide'].includes(effect.type))numeric(times,'时长（毫秒）',effect,'duration',effect.duration||500,1,3600000)
+      if(['wipe','wipeOut'].includes(effect.type))selectControl(block,'方向',effect,'direction',directionNames,directionOf(effect))
+    }
+    node('hr',block)
+  }
+  if(labels.size<2){help('本页至少需要两个可见对象。',wrap);return}
+  const values=Object.fromEntries(labels)
+  const src=field(wrap,'点击哪个对象','select',labels.has(chosen[0])?chosen[0]:labels.keys().next().value,null,{values})
+  const dest=field(wrap,'改变哪个对象','select',chosen[1]||[...labels.keys()].find(k=>k!==src.value),null,{values})
+  src.onchange=()=>{if(src.value===dest.value)dest.value=[...labels.keys()].find(k=>k!==src.value)}
+  const effect=field(wrap,'新增效果','select','appear',null,{values:objectEffectNames})
+  action(wrap,'添加单击触发',()=>{
+    const actions=copyTree(s.interactions||[])
+    let owner=actions.find(a=>a.on.sourceId===src.value)
+    if(!owner){
+      owner={id:uid(),on:{event:'click',sourceId:src.value},mode:'once',effects:[]}
+      actions.push(owner)
+    }
+    owner.effects.push({targetId:dest.value,type:effect.value})
+    const errors=interactionErrors(activePage,actions,project.mode)
+    if(errors.length)throw Error(errors[0])
+    mutate(()=>{s.interactions=actions;s.advanceOnClick??=false})
+  },'full accent')
+  help('编辑时显示全部对象。放映时每组只触发一次。可给同一按钮添加多个目标。PPTX 触发器为实验功能，交付前请用桌面版 PowerPoint 试放。',wrap)
+}
 function motionPanel(s){
   heading('页面切换')
   selectControl(ed,'切换方式',s,'transition',{none:'无',fade:'淡化',morph:'平滑 Morph',push:'推进',wipe:'擦除'},'none',true)
@@ -685,6 +744,7 @@ function motionPanel(s){
   }
   action(ed,'应用到全部页面',()=>mutate(()=>project.slides.forEach(item=>{item.transition=s.transition;item.duration=s.duration;item.advance=s.advance;item.direction=s.direction;item.advanceOnClick=s.advanceOnClick})),'full ghost')
   node('hr',ed)
+  interactionPanel(s)
   const t=selectedRefs()[0]?.l
   heading('对象动效')
   if(t){

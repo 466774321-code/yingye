@@ -3,8 +3,9 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs && node tests/statistics.cjs",
+    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs && node tests/statistics.cjs && node tests/interactions.cjs",
     "export": "node scripts/export.cjs",
+    "demo:triggers": "npm run build && node scripts/interactions.cjs",
     "demo:pendulum": "npm run build && node scripts/pendulum.cjs",
     "demo:multi-web": "npm run build && node scripts/multi-web.cjs",
     "demo:online": "npm run build && node scripts/online.cjs",

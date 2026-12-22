@@ -488,7 +488,7 @@ async function finishNative(blob,p,pages,office){
     xml=xml.replace(/<p:spTree>[\s\S]*?<\/p:spTree>/,()=>'<p:spTree>'+group+content+'</p:spTree>')
     if(!page.master){
       if(p.slides[i].master===false) xml=xml.replace('<p:sld ','<p:sld showMasterSp="0" ')
-      xml=xml.replace('</p:sld>',()=>transitionXML(p.slides[i])+timingXML(layers,ids)+'</p:sld>')
+      xml=xml.replace('</p:sld>',()=>transitionXML(p.slides[i])+timingXML(layers,ids,p.slides[i].interactions)+'</p:sld>')
     }
     const doc=xmlDoc(xml)
     // An internal slide relationship is scoped to its source page. Add it
@@ -539,12 +539,14 @@ async function finishNative(blob,p,pages,office){
       if(s.title)desc(doc,'cSld').setAttribute('name',s.title)
       if(s.id)extend(doc.documentElement,'page',s.id,mainP,'p')
       const keys=new Map(Array.from(ids,([id,number])=>[String(number),id]))
+      const triggerIds=new Map((s.interactions||[]).map(a=>[a.on.sourceId,a.id]))
       const paths=new Map(),pending=[]
       walk(layers,l=>{if(l[pathSource])paths.set(l.id,l[pathSource])})
       for(const nv of doc.getElementsByTagNameNS(mainP,'cNvPr')){
         const key=keys.get(nv.getAttribute('id'))
         if(!key)continue
         const marker=extend(nv,'object',key,mainA,'a')
+        if(triggerIds.has(key))marker.setAttribute('triggerId',triggerIds.get(key))
         if(paths.has(key)&&globalThis.crypto?.subtle)pending.push([nv.parentNode.parentNode,marker,paths.get(key)])
       }
       for(const [group,marker,source] of pending){

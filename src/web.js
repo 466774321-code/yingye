@@ -7,8 +7,14 @@ function parseArticles(source){
   const sheets=Array.from(template.content.children).filter(el=>el.tagName==='STYLE').map(el=>el.outerHTML).join('')
   const articles=Array.from(template.content.children).filter(el=>el.tagName!=='STYLE')
   if(!articles.length||articles.some(a=>a.tagName!=='ARTICLE')) throw Error('请用独立的 <article> 包裹每页，样式写在 style 属性内')
-  return articles.map(a=>({type:'html',id:a.dataset.slide,html:sheets+a.outerHTML,title:a.dataset.title,notes:a.dataset.notes||'',transition:a.dataset.transition,direction:a.dataset.direction,
-    advance:a.hasAttribute('data-advance')?Number(a.dataset.advance):undefined,duration:a.hasAttribute('data-duration')?Number(a.dataset.duration):undefined}))
+  return articles.map(a=>{
+    let interactions
+    if(a.hasAttribute('data-interactions')){
+      try{interactions=JSON.parse(a.dataset.interactions)}catch{throw Error('data-interactions 应为交互 JSON 数组')}
+    }
+    return {type:'html',...(interactions!==undefined?{interactions}:{}),
+    advanceOnClick:a.dataset.advanceOnClick==='false'?false:undefined,id:a.dataset.slide,html:sheets+a.outerHTML,title:a.dataset.title,notes:a.dataset.notes||'',transition:a.dataset.transition,direction:a.dataset.direction,
+    advance:a.hasAttribute('data-advance')?Number(a.dataset.advance):undefined,duration:a.hasAttribute('data-duration')?Number(a.dataset.duration):undefined}})
 }
 function safeDeclarations(style,target,warn){
   const pending=['background','padding','margin','border','border-radius','font','flex','grid','gap','inset']

@@ -100,7 +100,7 @@ function blendPages(c,next,prev,layers,t,transition){
   }
   c.restore()
 }
-function animateShow(prev){
+function animateShow(prev,resume=false){
   clearTimeout(advanceTimer)
   cancelAnimationFrame(playFrame)
   const state=showState
@@ -110,12 +110,15 @@ function animateShow(prev){
   const dur=prev&&transition&&transition!=='none'?(slide.duration||700):0
   const total=Math.max(0,...(step===0?state.media.map(t=>t.end):[]),...state.ordered.filter(a=>a.step===step).map(a=>a.end))
   const start=performance.now()
+  if(!resume)state.stepStart=start+dur
+  const finish=Math.max(state.stepStart+total,...Array.from(state.clicked,([key,at])=>at+state.triggers.sources.get(key).end))
   function tick(now){
     // rAF is stamped at the beginning of a rendering interval, sometimes
     // earlier than performance.now() when presentation began in that interval.
     if(showState!==state)return
     const elapsed=Math.max(0,now-start)
-    const layers=cueLayers(page.layers,cues,step,Math.max(0,elapsed-dur))
+    const base=cueLayers(page.layers,cues,step,Math.max(0,now-state.stepStart))
+    const layers=interactionFrame(base,state.triggers,state.clicked,Math.max(start,now))
     state.frameLayers=layers
     state.transitioning=elapsed<dur
     if(state.web&&!state.transitioning)state.web.update(webItems({layers}))
@@ -136,7 +139,7 @@ function animateShow(prev){
     }
     if(elapsed<dur) blendPages(screenCanvas.getContext('2d'),state,prev,layers,elapsed/dur,transition)
     else paintPage(screenCanvas,{...page,layers},images)
-    if(elapsed<dur+total) playFrame=requestAnimationFrame(tick)
+    if(now<finish) playFrame=requestAnimationFrame(tick)
     else if(slide.advance!=null&&!state.holdForModel&&!state.holdForWeb&&state.step===state.steps) advanceTimer=setTimeout(()=>{
       if(state===showState&&viewer.open) playback(1)
     },slide.advance)
@@ -155,7 +158,7 @@ function visibleMedia(state){
 }
 function actionUnder(e){
   const state=showState
-  if(!state||state.transitioning||!state.hasModel&&!state.hasMedia&&!state.hasReferences&&!state.links.size)return
+  if(!state||state.transitioning||!state.hasModel&&!state.hasMedia&&!state.hasReferences&&!state.links.size&&!state.triggers.sources.size)return
   const b=screenCanvas.getBoundingClientRect()
   const x=(e.clientX-b.left)*W/b.width,y=(e.clientY-b.top)*H/b.height
   const hidden=new Set(),nodes=nodesOf({layers:state.frameLayers})
@@ -168,7 +171,7 @@ function actionUnder(e){
     }
   }
   for(const {layer:l,matrix,corners} of nodes.reverse()){
-    if(hidden.has(l.id)||!l.jump&&!l.href&&l.type!=='media'&&l.type!=='model3d')continue
+    if(hidden.has(l.id)||!l.jump&&!l.href&&!state.triggers.sources.has(l.id)&&l.type!=='media'&&l.type!=='model3d')continue
     if(matrix.is2D){
       const point=transformPoint(matrix.inverse(),x,y)
       const path=geometry(l)
@@ -278,7 +281,7 @@ async function present(index=0,back=false){
     images.poses=new Map()
     $('resetView').hidden=true
     screenCanvas.style.touchAction=hasModel?'none':'auto'
-    showState={images,media,page,index,...seq,step:back?seq.steps:0,hasMedia,hasModel,hasReferences,links,modelCache,turns,direction:directionOf(project.slides[index])}
+    showState={images,media,page,index,...seq,triggers:interactionCues(page.interactions),clicked:new Map(),step:back?seq.steps:0,hasMedia,hasModel,hasReferences,links,modelCache,turns,direction:directionOf(project.slides[index])}
     if(nodes.some(n=>n.layer.type==='webview')){
       showState.web=webRuntime.mount($('showWeb'),W,H,{onStart:()=>{
         clearTimeout(advanceTimer)
@@ -413,6 +416,13 @@ $('resetView').onclick=resetShowModel
 screenCanvas.onclick=e=>{
   if(showState?.suppress){showState.suppress=false;return}
   const layer=actionUnder(e)
+  if(layer&&showState.triggers.sources.has(layer.id)){
+    if(!showState.clicked.has(layer.id)){
+      showState.clicked.set(layer.id,performance.now())
+      animateShow(null,true)
+    }
+    return
+  }
   if(layer?.href&&sourceLink(layer.href))window.open(layer.href,'_blank','noopener,noreferrer')
   else if(layer?.jump)followSlide(layer.jump)
   else if(layer?.type==='media')togglePlayback(layer)

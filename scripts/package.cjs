@@ -8,8 +8,8 @@ async function release(){
   fs.mkdirSync(out,{recursive:true})
   const archive=new JSZip()
   const files=[
-    'LICENSE','README.md','docs/guide.md','docs/showcase.jpg','build.cjs','package.json','package-lock.json',
-    '.gitignore','.gitattributes','tests/studio.cjs','tests/webview.cjs','tests/web-package.cjs','tests/statistics.cjs',
+    'LICENSE','README.md','docs/guide.md','docs/upgrade-plan.md','docs/showcase.jpg','build.cjs','package.json','package-lock.json',
+    '.gitignore','.gitattributes','tests/studio.cjs','tests/webview.cjs','tests/web-package.cjs','tests/statistics.cjs','tests/interactions.cjs',
     'tests/clip.mp4','tests/openxml/Program.cs','tests/openxml/Validate.csproj'
   ]
   const folders={src:/\.(js|html|css)$/,scripts:/\.(cjs|cmd)$/,assets:/\.(jpg|png|glb|xml)$/}
