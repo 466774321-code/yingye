@@ -218,11 +218,22 @@ HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在
 </article>
 ~~~
 
-「导出反馈包」生成 ZIP，含总览、逐页预览、对象属性和诊断 JSON。将需要的内容交给能够看图的 AI 后，把下列格式的返回值粘贴到「AI 设计」并选「局部修改」。批量修改整体校验，失败保留原稿，成功可一次撤销。页号从 0 开始，坐标相对父组合，删除可选属性用 null。修改 text 会清除混排，保留混排请改 runs。锁定项及母版需在源工程修改。分享反馈包前请检查其中的图片和文字。
+「AI 设计 → 导出反馈包」可选全部页或仅本页。ZIP 含总览、逐页预览、对象属性、可改字段和诊断。浏览器接口 `Yingye.feedbackBundle(p, {pages:[0,2]})` 可只导出第 1、3 页。包中保留所选页的画面、文本和标识，以及全稿的可编辑性计数。网页源码、外链地址、讲稿、字体文件和原始素材不作为属性传递。分享前仍请检查截图和文字。
+
+AI 应从 `inspect.json` 原样复制 `baseRevision` 和页面、对象的标识，返回以下格式。把 JSON 粘贴到「AI 设计 → 局部修改」，先看原稿与候选稿，再确认是否应用。坐标相对父组合，单位为像素。一次应用可整体撤销。
 
 ~~~json
-{"patches":[{"index":0,"id":"title","changes":{"x":100,"size":64}}]}
+{
+  "baseRevision": "从 inspect.json 复制完整指纹",
+  "patches": [
+    {"slideId":"reveal","id":"title","changes":{"x":96,"w":1060}}
+  ]
+}
 ~~~
+
+`Yingye.previewRevision(p,batch)` 返回候选工程、差异和需要转换的页面。`Yingye.applyRevision(p,batch)` 异步返回新工程，只接受已有对象的 `x`、`y`、`w`、`h`。同一对象请合成一项。工程版本改变、对象锁定、关联动作、遮挡受保护区域、新增重叠或损失可编辑文字时整批拒绝。网页及自动排版页需要明确勾选同意转成画布，程序调用可在核查预览后传 `{allowConversion:true}`。
+
+旧格式 `{"patches":[{"index":0,"id":"title","changes":{"size":64}}]}` 仍可人工预览、确认。它按从零开始的页序号修改，缺少版本约束，允许修改内容和样式。只使用可信来源的旧格式修改。
 
 ## 交互网页与 PowerPoint 加载项
 
@@ -391,6 +402,21 @@ npm run proof -- dist/Triggers/Triggers.json .build/desktop-proof --powerpoint
 采集命令需要新目录或空目录。清单记录文稿指纹、软件版本、桌面环境、字体集合摘要、幻灯片编号、动画序列数量和每页 PNG 的摘要。另存后的图在 `reopened/`，请与原始图分别核对。缺少 Windows 会返回 `HOST_NOT_RUN`。取图校验通过不代表放映实测，需按[方案附录 D 的验收用例](upgrade-plan.md)检查点击、重复进入、正常放映和保存重开。此脚本在 Linux 上仅验证过语法和缺少宿主时的处理。
 
 不指定 `--powerpoint` 时，`proof` 使用本机 LibreOffice Impress 和 Poppler。两种自动采集都会保留 `capture/manifest.json` 及与原始文稿绑定的 PNG。指定 `--screens=已有截图目录` 时只做人工参考比较，标记为 `UNVERIFIED_IMAGES`，不能驱动自动修正。若需要自动对照，再加 `--refine`。
+
+### 原生文字框复测
+
+~~~sh
+npm run plan -- source.json --suggest-layout --out=.build/suggestions.json
+npm run proof -- source.json .build/layout --refine-layout
+~~~
+
+第一条只给建议。第二条会在真实渲染器中复测并保留原稿，Windows 可再加 `--powerpoint`。该模式只处理独立画布上已检测到溢出的文字框，扩框时保留对齐位置，再依据目标软件的实际截图测试各方向不超过 6 像素的校正。每页每轮最多采用一项，整份文稿最多复测两轮。自动转图另由 `--refine` 控制，两者互斥。
+
+修改必须保留正文、字号和可编辑性，改善实际整页与局部误差，其他区域和页面不得退化。证据不符、中断或未经改善的候选会回退。报告保留原始目标作为比较基准。只有被采纳的修改才输出 `verified.json`、`verified.pptx` 和对应采集清单。不同软件的文字测量可能不同，请使用交付环境的结果。
+
+浏览器可用 `Yingye.suggestLayout(p)` 获得 `proposal` 和 `rejected`。将 `proposal` 传给版本校验接口可人工预览。自动复测 `Yingye.refineLayout(p, renderer, options)` 总是需要有来源的采集清单。传入 `options.proposal` 时只测试该批修改，不再额外试探位移。
+
+### 渲染器接口
 
 有整稿截图时先调用 `Yingye.compareDeck(p, images)`。images 为按页序排列的 PNG 或 JPEG Data URL 数组，也可以传 `{count, read: async index => dataURL}` 逐页读取。页码 index 从 0 开始。请提供完整的 16∶9 页面，避免工具栏、黑边和动画中间帧。
 

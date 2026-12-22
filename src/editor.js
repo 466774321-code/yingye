@@ -35,11 +35,10 @@ function mutate(fn,all=false){
   refresh(all)
 }
 function loadProject(input,index=0){
-  const next=copyTree(input)
-  ensureValid(next)
+  const next=prepareProject(input)
   pageAt(next,index)
   remember()
-  project=assignIds(next)
+  project=next
   project.theme??='pine'
   panel='design'
   go(index,true)

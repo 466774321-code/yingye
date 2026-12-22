@@ -6,15 +6,16 @@ const {pathToFileURL}=require('node:url')
 const {withStudio,writeBlob}=require('./browser.cjs')
 const {capturePowerPoint,saveCapture,identity,sha256}=require('./capture.cjs')
 const run=promisify(execFile)
-const usage='用法 npm run proof -- 输入.json或HTML 输出目录 [--screens=截图目录 | --powerpoint] [--refine] [--limit=3] [--max-changes=2] [--min-gain=0.02] [--threshold=28]'
+const usage='用法 npm run proof -- 输入.json或HTML 输出目录 [--screens=截图目录 | --powerpoint] [--refine | --refine-layout] [--limit=3] [--max-changes=2] [--min-gain=0.02] [--threshold=28]'
 const label=i=>String(i+1).padStart(3,'0')
 
 function proofArgs([input,output,...flags]){
   if(!input||!output||output.startsWith('--'))throw Error(usage)
   const options={}
-  let screens,refine=false,powerpoint=false
+  let screens,refine=false,powerpoint=false,layout=false
   for(const flag of flags){
     if(flag==='--powerpoint'){powerpoint=true;continue}
+    if(flag==='--refine-layout'){layout=true;continue}
     if(flag==='--refine'){refine=true;continue}
     if(flag.startsWith('--screens=')&&flag.length>10){screens=path.resolve(flag.slice(10));continue}
     const match=/^--(limit|max-changes|min-gain|threshold)=(\d*\.?\d+)$/.exec(flag)
@@ -26,13 +27,14 @@ function proofArgs([input,output,...flags]){
        (['threshold','minGain'].includes(key)&&n>255))throw Error('参数超出范围 '+flag)
     options[key]=n
   }
+  if(layout&&(refine||options.limit!=null))throw Error('--refine-layout 与艺术字转图及其候选数量不能同时使用')
   if(screens&&powerpoint)throw Error('已有截图与重新调用 PowerPoint 不能同时选择')
-  if(screens&&refine)throw Error('单套外部截图只能用于比较，自动修正需要以同一播放器重新渲染每轮输出')
-  if(!refine){
+  if(screens&&(refine||layout))throw Error('单套外部截图只能用于比较，自动修正需要以同一播放器重新渲染每轮输出')
+  if(!refine&&!layout){
     if(Object.keys(options).some(k=>k!=='threshold'))throw Error('候选与修改选项需要 --refine')
     options.maxChanges=0
   }
-  return {input:path.resolve(input),output:path.resolve(output),screens,options,powerpoint}
+  return {input:path.resolve(input),output:path.resolve(output),screens,options,powerpoint,layout}
 }
 function screenshotFiles(folder,count){
   const shots=fs.readdirSync(folder,{withFileTypes:true}).filter(f=>f.isFile()&&/\.(png|jpe?g)$/i.test(f.name))
@@ -96,7 +98,7 @@ function outputFolder(wanted){
   if(!fs.readdirSync(wanted).length)return wanted
   return fs.mkdtempSync(path.join(wanted,'proof-'))
 }
-async function proof({input,output,screens,options,powerpoint}){
+async function proof({input,output,screens,options,powerpoint,layout}){
   if(powerpoint&&process.platform!=='win32')throw Error('HOST_NOT_RUN 此命令需要 Windows 桌面版 PowerPoint')
   const source=fs.readFileSync(input,'utf8')
   const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'yingye-proof-'))
@@ -121,7 +123,7 @@ async function proof({input,output,screens,options,powerpoint}){
         return evidence
       })
       await page.exposeFunction('readRenderedPage',(pass,i)=>imageURL(passes[pass].shots[i]))
-      const report=await page.evaluate(async({source,options})=>{
+      const report=await page.evaluate(async({source,options,layout})=>{
         const p=Yingye.parse(source)
         window.proofProject=p
         const capture=async(blob,meta)=>{
@@ -134,10 +136,10 @@ async function proof({input,output,screens,options,powerpoint}){
           const evidence=await renderDeckInOffice(raw,meta)
           return {count:meta.count,evidence,read:i=>readRenderedPage(meta.pass,i)}
         }
-        const {project,report}=await Yingye.refineExport(p,capture,options)
+        const {project,report}=await (layout?Yingye.refineLayout:Yingye.refineExport)(p,capture,options)
         if(report.patches.length)window.refined=project
         return {...report,name:p.name}
-      },{source,options:{...options,requireEvidence:!screens}})
+      },{source,layout,options:{...options,requireEvidence:!screens}})
       const {before,after,patches,pass}=report
       report.renderer=screens?'外部截图':passes[0].evidence.application
       report.host=screens?{status:'UNVERIFIED_IMAGES',actions:'NOT_RUN'}:
@@ -170,13 +172,15 @@ async function proof({input,output,screens,options,powerpoint}){
         after.pages[i].frames={pre,post,preview,diff}
       }
       const write=(name,text)=>fs.writeFileSync(path.join(result,name),text)
-      write('patches.json',JSON.stringify({patches},null,2))
+      const batch=layout?{baseRevision:report.baseRevision,patches:patches.map(({index,...patch})=>patch)}:{patches}
+      write('patches.json',JSON.stringify(batch,null,2))
       write('report.json',JSON.stringify(report,null,2))
       const template=fs.readFileSync(path.join(__dirname,'../src/proof.html'),'utf8')
       write('index.html',template.replace('__REPORT_DATA__',()=>JSON.stringify(report).replaceAll('<','\\u003c')))
       const destination=outputFolder(output)
       fs.cpSync(result,destination,{recursive:true,force:false,errorOnExist:true})
       console.log('RGB 平均绝对误差 '+before.mae.toFixed(3)+' → '+after.mae.toFixed(3)+'，采用 '+patches.length+' 处修改')
+      if(report.interrupted)console.log('已回退',report.rejected.at(-1).reason)
       console.log(path.join(destination,'index.html'))
       return destination
     })

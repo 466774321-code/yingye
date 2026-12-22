@@ -111,6 +111,14 @@ dialog{width:min(680px,95vw);max-height:95dvh;box-shadow:0 24px 80px #16193230;p
 dialog::backdrop{background:#10152a54;backdrop-filter:blur(3px)}
 .dialogTitle,.prompt{margin-bottom:14px}
 #json{height:40dvh;margin:14px 0 6px}
+#feedbackScope,#patchPage{width:auto}
+#patchReview{width:min(1100px,96vw)}
+.patchPair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin:14px 0}
+.patchPair img{width:100%;display:block;aspect-ratio:16/9;background:#eef0f5;border-radius:5px;margin-top:6px;box-shadow:0 0 0 1px var(--line)}
+#patchList{max-height:18vh;overflow:auto;font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+#patchInfo,#patchConvert{margin:12px 0;line-height:1.7}
+#patchChoice{width:auto;height:auto}
+#patchErr{color:#ae331c;overflow-wrap:anywhere}
 #statistics{width:min(1210px,96vw)}
 .statsPanes{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:24px}
 .statsToolbar{min-height:38px;flex-wrap:wrap;margin-bottom:9px}

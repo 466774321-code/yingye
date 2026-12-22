@@ -226,19 +226,20 @@ async function renderSlide(p=project,index=0,options={}){
 }
 async function renderOverview(p=project,options={}){
   await prepareFonts(p)
-  const cols=Math.min(p.slides.length,clamp(Math.round(options.columns||3),1,8))
+  const indices=pageNumbers(p,options.pages)
+  const cols=Math.min(indices.length,clamp(Math.round(options.columns||3),1,8))
   const width=Math.round(clamp(options.width||420,120,1280)),height=Math.round(width*H/W)
-  const gap=16,rows=Math.ceil(p.slides.length/cols)
+  const gap=16,rows=Math.ceil(indices.length/cols)
   const cw=cols*(width+gap)+gap,ch=rows*(height+gap+26)+gap
   if(cw*ch>60000000||ch>30000) throw Error('总览过大，请减少缩略图宽度或增加列数')
   const canvas=canvasOf(cw,ch),c=canvas.getContext('2d')
   c.fillStyle='#EBEDF2';c.fillRect(0,0,cw,ch)
   c.font='bold 14px sans-serif';c.fillStyle='#565A6A'
-  for(let i=0;i<p.slides.length;i++){
+  for(const [i,index] of indices.entries()){
     const x=gap+i%cols*(width+gap),y=gap+Math.floor(i/cols)*(height+gap+26)
-    const frame=await renderPage(pageAt(p,i),width)
+    const frame=await renderPage(pageAt(p,index),width)
     c.drawImage(frame,x,y,width,height)
-    c.fillText(String(i+1).padStart(2,'0'),x,y+height+19)
+    c.fillText(String(index+1).padStart(2,'0'),x,y+height+19)
   }
   return canvas.toDataURL('image/png')
 }
@@ -256,6 +257,7 @@ async function compareExport(p,index,actual,options={}){
   const diff=canvasOf(W,H),c=diff.getContext('2d')
   c.drawImage(img,0,0,W,H)
   const b=c.getImageData(0,0,W,H)
+  const adjustment=options.estimateTranslation&&options.focusBox?measureTranslation(a,b,options.focusBox):null
   const stride=W+1,len=stride*(H+1)
   const sums=new Uint32Array(len),changes=new Uint32Array(len)
   for(let y=0,j=0;y<H;y++){
@@ -337,7 +339,13 @@ async function compareExport(p,index,actual,options={}){
     suggestions.push({index,id:o.id,changes:{exportAs:'image'}})
   }
   const mae=sums[len-1]/(3*W*H)
-  return {index,slideId:p.slides[index].id,width:W,height:H,threshold,mae,meanError:mae/255,changedRatio:changes[len-1]/(W*H),
+  const focus=options.focusBox?measure(options.focusBox):null
+  if(focus){
+    const size=focus.box.w*focus.box.h
+    focus.outsideChanged=changes[len-1]-focus.changed
+    focus.outsideError=Math.round(sums[len-1]-focus.mae*3*size)
+  }
+  return {...(focus?{focus}:{}),...(adjustment?{adjustment}:{}),index,slideId:p.slides[index].id,width:W,height:H,threshold,mae,meanError:mae/255,changedRatio:changes[len-1]/(W*H),
     suggestions:suggestions.slice(0,limit),tieCount:scores.filter(n=>n===scores[0]).length,objects:objects.slice(0,limit),regions:regions.slice(0,limit),
     diff:options.includeDiff===false?undefined:diff.toDataURL()}
 }
@@ -450,32 +458,41 @@ async function reviewProject(p=project){
   }
   return {errors,pages,fonts:await fontReport(p),export:getEditability(p)}
 }
-async function feedbackBundle(input=project){
-  const p=copyTree(input)
+async function feedbackBundle(input=project,options={}){
+  const original=copyTree(input)
+  const indices=pageNumbers(original,options.pages)
+  const p=prepareProject(original)
   const result=await reviewProject(p)
   if(result.errors.length) throw Error(result.errors.join('\n'))
   const zip=new JSZip()
   const put=(name,url)=>zip.file(name,url.split(',')[1],{base64:true})
-  put('overview.png',await renderOverview(p))
-  for(const [index,page] of result.pages.entries()){
+  result.baseRevision=await contentId(original)
+  result.pages=indices.map(i=>result.pages[i])
+  result.export.pages=indices.map(i=>result.export.pages[i])
+  result.export.scope='wholeProjectCounts'
+  result.fonts=result.fonts.map(f=>({...f,pages:f.pages.filter(i=>indices.includes(i))})).filter(f=>f.pages.length)
+  put('overview.png',await renderOverview(p,{pages:indices}))
+  for(const page of result.pages){
+    const index=page.index
     put('slides/'+String(index+1).padStart(2,'0')+'.png',await renderSlide(p,index))
-    const scene=pageAt(p,index)
-    // A readable edit manifest, with no copies of original media or fonts.
+    const scene=pageAt(p,index),locks=revisionLocks(p,index,scene)
+    const layers=new Map(nodesOf(scene).map(n=>[n.layer.id,n.layer]))
+    page.requiresConversion=p.slides[index].type!=='canvas'
     for(const object of page.elements){
-      const l=byId(scene.layers,object.id)
-      const {src,resolved,pictureFill,model,poster,children,commands,cut,pathParts,textRows,math,html,css,javascript,...properties}=l
-      if(pictureFill) properties.pictureFill=pictureFill.startsWith('data:')?'（内嵌图片）':pictureFill
-      object.properties=properties
+      const l=layers.get(object.id)
+      if(object.href){delete object.href;object.hasExternalLink=true}
+      object.properties=feedbackProperties(l)
+      object.protectedReason=locks.get(l.id)
+      object.allowedChanges=locks.has(l.id)||!['text','rect','ellipse','path','image'].includes(l.type)?[]:revisionFields
     }
   }
   zip.file('inspect.json',JSON.stringify(result,null,2))
   zip.file('AI.txt',[
-    '阅读 overview.png、各页预览与 inspect.json，检查视觉和可读性。保留事实和既有风格。',
-    '请只返回 JSON。示例 {"patches":[{"index":0,"id":"title","changes":{"x":64,"size":60}}]}',
-    'index 是从零开始的页序号，id 是本页对象 ID。properties 是可修改属性，子对象坐标相对于组合。',
-    '不可修改 id、type、锁定对象或母版。删除可选属性时用 null。修改 text 会替换原富文本，保留混排请改 runs。',
-    '按对象选择导出方式时用 exportAs，native 尽力保留原生编辑，image 只把该层转图，null 恢复全稿策略。',
-    '每个修改必须有实际依据，不要为修正装饰性出血而破坏构图。'
+    '请阅读 overview.png、各页预览和 inspect.json，检查视觉和可读性。保留事实与风格。',
+    '请只返回 JSON。形如 '+JSON.stringify({baseRevision:result.baseRevision,patches:[{slideId:result.pages[0].id,id:'title',changes:{w:640}}]}),
+    '复制 baseRevision，使用 pages[].id 作为 slideId。id 是对象标识。只提交 allowedChanges 列表内的数值字段，子对象坐标相对于组合。',
+    '每个对象只修改一次。保留文字、字号、数据和行为。保护项不修改。网页与自动排版页需要用户同意转为自由画布。',
+    '保持装饰性出血。没有需要修改的内容时，请说明理由。'
   ].join('\n'))
   return zip.generateAsync({type:'blob',compression:'DEFLATE'})
 }
@@ -489,6 +506,6 @@ window.Yingye=Object.freeze({
   version:3,capabilities,prepareProject,planExport,verifyExport,revision:contentId,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
   preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,exportInteractive,exportOfficeBundle,
   inspectLayout,renderSlide,renderOverview,motionPlan:motionSummary,createTimeline,renderFrame,exportMovie,detectOverlap,detectOverflow,checkContrast,
-  compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
+  compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,applyRevision,previewRevision,suggestLayout,refineLayout,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
   toCanvas:(p,index)=>asCanvas(p.slides[index],index,p)
 })

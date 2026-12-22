@@ -113,7 +113,20 @@
   <p>把提示词和内容发给 AI，在下方粘贴 HTML 或 JSON。已有演示可以导出含预览与诊断的反馈包，粘贴 AI 返回的 patches 后选择“局部修改”。</p>
   <textarea id="json" spellcheck="false" aria-label="HTML 或工程 JSON"></textarea>
   <div id="err" role="alert"></div>
-  <div class="row dialogFoot"><button id="open" class="ghost">载入文件</button><button id="feedback">导出反馈包</button><span class="grow"></span><button id="patch" class="accent">局部修改</button><button id="append" class="ghost">追加页面</button><button id="apply" class="primary">替换整套演示</button></div>
+  <div class="row dialogFoot"><button id="open" class="ghost">载入文件</button><select id="feedbackScope" aria-label="反馈页范围"><option value="all">全部页</option><option value="current">仅本页</option></select><button id="feedback">导出反馈包</button><span class="grow"></span><button id="patch" class="accent">局部修改</button><button id="append" class="ghost">追加页面</button><button id="apply" class="primary">替换整套演示</button></div>
+</dialog>
+<dialog id="patchReview" aria-labelledby="patchTitle">
+  <div class="dialogTitle"><h2 id="patchTitle">检查局部修改</h2><button id="patchBack" class="ghost" aria-label="返回修改" data-icon="close"></button></div>
+  <p id="patchInfo"></p>
+  <div class="row"><select id="patchPage" aria-label="查看改动页"></select></div>
+  <div class="patchPair">
+    <div><small>原稿</small><img id="patchOriginal" alt="修改前画面"></div>
+    <div><small>修改后</small><img id="patchNext" alt="修改后画面"></div>
+  </div>
+  <ul id="patchList"></ul>
+  <label id="patchConvert" hidden><input type="checkbox" id="patchChoice">我同意将上述非画布页面转为自由画布，原网页排版将被替换。</label>
+  <div id="patchErr" role="alert"></div>
+  <div class="row dialogFoot"><span class="grow"></span><button id="patchCancel" class="ghost">取消</button><button id="patchAccept" class="primary">应用全部修改</button></div>
 </dialog>
 <dialog id="statistics" aria-labelledby="statsHeading">
   <div class="dialogTitle"><h2 id="statsHeading">统计表生成汇报</h2><button id="statsClose" aria-label="关闭统计表" data-icon="close"></button></div>
@@ -271,6 +284,7 @@
 <script src="viewer.js"></script>
 <script src="proof.js"></script>
 <script src="delivery.js"></script>
+<script src="revision.js"></script>
 <script src="qa.js"></script>
 <script src="ui.js"></script>
 <script src="editor.js"></script>

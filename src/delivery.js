@@ -150,7 +150,14 @@ function enforceDelivery(p,target,options={}){
 }
 
 async function contentId(input){
-  const bytes=input instanceof Blob?await input.arrayBuffer():new TextEncoder().encode(JSON.stringify(input))
+  // Formatting and JSON property order are irrelevant for revisions.
+  // Slide order and the exact bytes of an exported file are significant.
+  function canonical(key,value){
+    if(!value||typeof value!=='object'||Array.isArray(value))return value
+    return Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]]))
+  }
+  const snapshot=input?.slides?{theme:'pine',...prepareProject(input)}:input
+  const bytes=snapshot instanceof Blob?await snapshot.arrayBuffer():new TextEncoder().encode(JSON.stringify(snapshot,canonical))
   const hash=await crypto.subtle.digest('SHA-256',bytes)
   return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
 }

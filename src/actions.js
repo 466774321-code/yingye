@@ -151,19 +151,74 @@ $('feedback').onclick=async()=>{
   b.disabled=true
   $('err').textContent='正在生成预览与诊断…'
   try{
-    save(await feedbackBundle(),project.name+'-AI反馈.zip')
-    $('err').textContent='已生成反馈包，包含页面内容、截图和对象属性。'
+    const single=$('feedbackScope').value==='current',range=single?[current]:undefined
+    const name=project.name+(single?'-第'+(current+1)+'页':'')+'-AI反馈.zip'
+    save(await feedbackBundle(project,{pages:range}),name)
+    $('err').textContent='已生成'+(single?'本页':'全部页')+'的反馈包。分享前请检查文字、截图与对象信息。'
   }catch(e){$('err').textContent=e.message}
   finally{b.disabled=false}
 }
-$('patch').onclick=()=>{
+async function showPatchReview(original,data){
+  const legacy=!Object.hasOwn(data,'baseRevision')
+  let preview
+  if(legacy){
+    const next=applyPatches(original,data.patches)
+    const pages=new Set(data.patches.map(x=>x.index))
+    preview={project:next,baseRevision:await contentId(original),changes:data.patches,
+      conversions:[...pages].filter(index=>original.slides[index].type!=='canvas').map(index=>({index}))}
+  }else preview=await previewRevision(original,data)
+  const {changes,conversions}=preview,dialog=$('patchReview'),select=$('patchPage')
+  const pages=[...new Set(changes.map(v=>v.index))]
+  $('patchInfo').textContent=(legacy?'旧版修改没有版本校验，可能更改文字、内容和样式。请逐项确认。':'工程版本一致。')+
+    ' 共 '+pages.length+' 页、'+changes.length+' 项修改。'+(conversions.length?'第 '+conversions.map(v=>v.index+1).join('、')+' 页将转为自由画布。':'')
+  $('patchConvert').hidden=!conversions.length
+  $('patchChoice').checked=false
+  $('patchErr').textContent=''
+  $('patchAccept').disabled=!!conversions.length
+  $('patchChoice').onchange=()=>$('patchAccept').disabled=!$('patchChoice').checked
+  select.replaceChildren()
+  for(const index of pages)select.add(new Option('第 '+(index+1)+' 页　'+(original.slides[index].title||''),index))
+  let ticket=0
+  async function showPage(){
+    const generation=++ticket,index=Number(select.value)
+    $('patchList').replaceChildren()
+    for(const c of changes.filter(c=>c.index===index)){
+      const value=v=>typeof v==='string'?v.slice(0,60):typeof v==='number'?Number(v.toFixed(3)):v===null?'删除':'内容变更'
+      const labels=Object.entries(c.changes).map(([k,v])=>k+' '+(c.from?value(c.from[k])+' → ':'')+value(v))
+      node('li',$('patchList'),c.id+'　'+labels.join('　'))
+    }
+    for(const id of ['patchOriginal','patchNext'])$(id).removeAttribute('src')
+    const [a,b]=await Promise.all([original,preview.project].map(p=>renderSlide(p,index,{width:960})))
+    if(generation!==ticket)return
+    $('patchOriginal').src=a;$('patchNext').src=b
+  }
+  select.onchange=()=>showPage().catch(e=>$('patchErr').textContent=e.message)
+  $('patchCancel').onclick=$('patchBack').onclick=()=>dialog.close()
+  $('patchAccept').onclick=async()=>{
+    try{
+      if(conversions.length&&!$('patchChoice').checked)throw Error('请先确认转为自由画布')
+      if(await contentId(project)!==preview.baseRevision)throw Error('工程已变化，请重新生成修改预览')
+      if(!dialog.open)return
+      loadProject(preview.project,pages[0])
+      dialog.close();$('modal').close()
+      notify('已应用 '+changes.length+' 处修改，可整体撤销。')
+    }catch(e){$('patchErr').textContent=e.message}
+  }
+  dialog.onclose=()=>{
+    ticket++;select.onchange=null;$('patchAccept').onclick=null;dialog.onclose=null
+    for(const id of ['patchOriginal','patchNext'])$(id).removeAttribute('src')
+  }
+  await showPage()
+  if($('modal').open)dialog.showModal()
+}
+$('patch').onclick=async()=>{
+  $('patch').disabled=true
   try{
-    const {patches}=parseProject($('json').value)
-    const next=applyPatches(project,patches)
-    loadProject(next,patches[0].index)
-    $('modal').close()
-    notify('已应用 '+patches.length+' 处修改，可整体撤销。')
+    $('err').textContent='正在校验并生成对照预览…'
+    await showPatchReview(copyTree(project),parseProject($('json').value))
+    $('err').textContent=''
   }catch(e){$('err').textContent=e.message}
+  finally{$('patch').disabled=false}
 }
 for(const id of ['apply','append']){
   $(id).onclick=async()=>{

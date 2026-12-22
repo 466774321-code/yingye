@@ -12,7 +12,7 @@ async function compareDeck(input,images,options={}){
   const pages=[]
   let mae=0,changedRatio=0
   for(const [index,s] of input.slides.entries()){
-    const item=await compareExport(input,index,await read(index),{...options,includeDiff:options.includeDiff===true})
+    const item=await compareExport(input,index,await read(index),{...options,focusBox:options.focusBoxes?.[index],includeDiff:options.includeDiff===true})
     pages.push({...item,title:s.title||'第 '+(index+1)+' 页'})
     mae+=item.mae
     changedRatio+=item.changedRatio

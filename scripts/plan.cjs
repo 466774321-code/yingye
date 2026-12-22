@@ -12,6 +12,7 @@ async function main(){
     else if(arg==='--no-runtime')options.allowExternalRuntime=false
     else if(arg==='--capabilities')flags.catalog=true
     else if(arg==='--prepare')flags.prepare=true
+    else if(arg==='--suggest-layout')flags.suggest=true
     else if(/^--(target|mode|state|out|verify|evidence)=(.+)$/.test(arg)){
       const i=arg.indexOf('='),key=arg.slice(2,i)
       ;(['target','mode','state'].includes(key)?options:flags)[key]=arg.slice(i+1)
@@ -19,6 +20,7 @@ async function main(){
     else throw Error('未知选项 '+arg)
   }
   if(!input&&!flags.catalog&&!flags.verify)throw Error('用法 npm run plan -- 工程.json [--target=pptx] [--verify=成稿.pptx] [--out=报告.json]，或使用 --capabilities')
+  if(flags.suggest&&(!input||flags.prepare||flags.catalog||flags.verify))throw Error('--suggest-layout 请单独指定输入工程')
   if(flags.prepare&&(!input||flags.verify||flags.catalog))throw Error('--prepare 需要单独提供一个输入工程')
   if(flags.catalog&&(input||flags.verify))throw Error('--capabilities 无需输入工程或成稿')
   if(flags.evidence&&!flags.verify)throw Error('--evidence 需要配合 --verify')
@@ -29,7 +31,7 @@ async function main(){
     try{evidence=validateCapture(flags.verify,flags.evidence).evidence}
     catch(e){console.error(e.message);process.exitCode=2;return}
   }
-  const payload={options,raw:input?fs.readFileSync(input,'utf8'):null,catalog:flags.catalog,prepare:flags.prepare,
+  const payload={options,raw:input?fs.readFileSync(input,'utf8'):null,catalog:flags.catalog,prepare:flags.prepare,suggest:flags.suggest,
     evidence}
   const data=await withStudio(async page=>{
     if(flags.verify){
@@ -40,10 +42,11 @@ async function main(){
       })
       await page.locator('#verifyFile').setInputFiles(path.resolve(flags.verify))
     }
-    return page.evaluate(async({raw,options,catalog,prepare,evidence})=>{
+    return page.evaluate(async({raw,options,catalog,prepare,suggest,evidence})=>{
       if(catalog)return Yingye.capabilities(options.target)
       const project=raw==null?null:Yingye.parse(raw)
       if(prepare)return Yingye.prepareProject(project)
+      if(suggest)return (await Yingye.suggestLayout(project)).proposal
       const plan=project?Yingye.planExport(Yingye.prepareProject(project),options):undefined
       const file=document.getElementById('verifyFile')?.files[0]
       if(!file)return plan

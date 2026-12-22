@@ -276,7 +276,7 @@ function show(i){
     const obj=base.objects.find(v=>v.id===r.id)
     entry('results',r.id||'原始导出',num(r.mae),r.id?(used?'采用 · ':'')+r.name:'',obj?.box,used)
   }
-  write('reason',reason?.reason||(patch?'整稿复测通过。该对象在 PPTX 中为图片，在工程中仍可编辑。':'未找到通过复测条件的修改。'))
+  write('reason',reason?.reason||(patch?(report.strategy==='layout'?'整稿复测通过。文字框已调整，在 PPTX 中仍可编辑。':'整稿复测通过。该对象在 PPTX 中为图片，在工程中仍可编辑。'):'未找到通过复测条件的修改。'))
   $('objects').replaceChildren()
   const objects=p.objects.length?p.objects:p.regions
   write('explain',objects.length?'按变化范围排序，点击定位。相交外框可能重复计算同一像素。':'未检测到超过阈值的像素。')
