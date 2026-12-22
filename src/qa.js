@@ -33,7 +33,7 @@ function inspectLayout(p=project,index=0){
     text:l.text,lines:l.lines,textHeight:l.textHeight,writingMode:l.writingMode,animation:l.animation,animations:l.animations,morph:l.morph,jump:l.jump,href:l.href,
     exportAs:l.exportAs,...policies.get(l.id)
   }))
-  return {index,id:p.slides[index].id,width:W,height:H,bg:page.bg,elements,issues:[...page.issues],warnings:[...page.warnings]}
+  return {index,id:p.slides[index].id,...(page.interactions?{interactions:structuredClone(page.interactions)}:{}),...(page.sources?{sources:structuredClone(page.sources)}:{}),width:W,height:H,bg:page.bg,elements,issues:[...page.issues],warnings:[...page.warnings]}
 }
 function detectOverflow(p=project,index=0){
   const problems=[]
@@ -459,7 +459,7 @@ function parseProject(value){
 window.Yingye=Object.freeze({
   importWeb:webPackage.importWeb,webProject:webPackage.webProject,
   readSpreadsheet,parseStatistics:statistics.parse,statisticsProject,
-  version:3,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
+  version:3,capabilities,prepareProject,planExport,verifyExport,revision:contentId,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
   preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,exportInteractive,exportOfficeBundle,
   inspectLayout,renderSlide,renderOverview,motionPlan:motionSummary,createTimeline,renderFrame,exportMovie,detectOverlap,detectOverflow,checkContrast,
   compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,

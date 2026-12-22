@@ -194,10 +194,14 @@ function webTable(el,warn){
 function webLayout(s,p={}){
   const hit=webCache.get(s)
   if(hit?.source===s.html&&hit.assets===p.assets) return hit
-  const out={type:'html',bg:'#FFFFFF',source:s.html,assets:p.assets,layers:[],issues:[],warnings:[]}
+  const out={type:'html',bg:'#FFFFFF',source:s.html,assets:p.assets,layers:[],issues:[],warnings:[],sources:[]}
   const host=document.createElement('div')
   host.style.cssText='position:fixed;left:-20000px;top:0;width:1280px;height:720px;visibility:hidden;contain:strict'
-  const warn=msg=>{if(!out.warnings.includes(msg)) out.warnings.push(msg)}
+  let currentSource
+  const warn=msg=>{
+    if(!out.warnings.includes(msg))out.warnings.push(msg)
+    if(currentSource&&!currentSource.warnings.includes(msg))currentSource.warnings.push(msg)
+  }
   try{
     if(typeof s.html!=='string'||parseArticles(s.html).length!==1) throw Error('每页需要一个 article')
     const template=document.createElement('template')
@@ -205,14 +209,19 @@ function webLayout(s,p={}){
     const shadow=host.attachShadow({mode:'closed'})
     node('style',shadow).textContent='*{box-sizing:border-box;margin:0;padding:0}article{position:relative;width:1280px;height:720px;color:#111;font:32px/1.32 "Microsoft YaHei","Noto Sans CJK SC",sans-serif}img,svg{display:block;object-fit:cover}table{border-collapse:collapse}'
     addStyleRules(template.content,shadow,warn)
-    const elements=[],transforms=new Map()
-    function copy(src,parent){
+    const elements=[],transforms=new Map(),sourceMap=new Map(),visited=new Set()
+    function copy(src,parent,path='html'){
+      const outer=currentSource
+      const info={id:src.dataset.id||path,path,tag:src.localName,outputs:[],warnings:[]}
+      out.sources.push(info)
+      currentSource=info
       const vector=src.localName==='svg'
       if(!vector&&!/^(ARTICLE|DIV|SECTION|HEADER|FOOTER|MAIN|ASIDE|FIGURE|FIGCAPTION|H[1-6]|SPAN|P|B|STRONG|SMALL|EM|I|U|IMG|BR|LABEL|TABLE|THEAD|TBODY|TFOOT|COLGROUP|COL|TR|TH|TD)$/.test(src.tagName)) throw Error('不支持标签 '+src.tagName)
       if((src.colSpan||1)!==1||(src.hasAttribute('rowspan')&&src.rowSpan!==1))throw Error('HTML 表格暂不支持跨行或跨列合并')
       const el=vector?copyVector(src,warn):node(src.localName,parent)
       if(vector) parent.append(el)
       elements.push(el)
+      sourceMap.set(el,info)
       if(src.id) el.id=src.id
       if(src.hasAttribute('class')) el.setAttribute('class',src.getAttribute('class'))
       safeDeclarations(src.style,el.style,warn)
@@ -225,9 +234,10 @@ function webLayout(s,p={}){
         el.src=sourceOf(key,p)
       }
       if(!vector) for(const child of src.childNodes){
-        if(child.nodeType===1) copy(child,el)
+        if(child.nodeType===1) copy(child,el,path+'/'+(el.childElementCount+1))
         else if(child.nodeType===3) el.append(child.data)
       }
+      currentSource=outer
       return el
     }
     const root=copy(template.content.firstElementChild,shadow)
@@ -249,7 +259,20 @@ function webLayout(s,p={}){
     }
     for(const el of transforms.keys()) el.style.setProperty('transform','none','important')
     const origin=host.getBoundingClientRect()
+    // Keep the many-to-many mapping through flattened containers, SVG
+    // groups, separate borders and text. Never include source markup here.
     function visit(el,parentRect,path){
+      const outer=currentSource
+      const info=sourceMap.get(el)
+      visited.add(el)
+      currentSource=info
+      try{
+        const built=emit(el,parentRect,path)
+        for(const l of built)(l.sourceRefs??=[]).push(info)
+        return built
+      }finally{currentSource=outer}
+    }
+    function emit(el,parentRect,path){
       const style=getComputedStyle(el)
       if(style.display==='none') return []
       const r=el.getBoundingClientRect(),d=el.dataset
@@ -412,6 +435,22 @@ function webLayout(s,p={}){
     }
     const raw=visit(root,origin,'html')
     if(!raw.length) throw Error('网页内容为空')
+    walk(raw,l=>{
+      for(const source of l.sourceRefs||[])source.outputs.push(l.id)
+      delete l.sourceRefs
+    })
+    // Inline formatting and table cells share their enclosing text or
+    // table object. Collapsed containers keep all original references.
+    for(const [el,info] of sourceMap){
+      if(!visited.has(el)&&getComputedStyle(el).display!=='none'){
+        const owner=sourceMap.get(el.parentElement)
+        if(owner?.outputs.length){
+          info.outputs=[...owner.outputs]
+          info.sharedWith=owner.path
+        }
+      }
+      if(!info.outputs.length)info.omitted=getComputedStyle(el).display==='none'?'display:none':'无可见输出'
+    }
     out.layers=compileLayers(raw,p,out)
   }catch(e){out.issues.push(e.message)}
   finally{host.remove()}

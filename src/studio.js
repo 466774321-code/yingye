@@ -106,6 +106,7 @@ function layout(s,i,p=project){
     const layers=base.concat(p.components||p.design?resolveDesign(own,p):own)
     const bg=raw.bg??p.design?.tokens?.paper??'#FFFFFF'
     const result=canvasLayout({type:raw.type,bg,layers},p)
+    if(raw.sources)result.sources=raw.sources
     if(raw.issues) result.issues.push(...raw.issues)
     if(raw.warnings) result.warnings.push(...raw.warnings)
     return withInteractions(result,s,p)

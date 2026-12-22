@@ -154,6 +154,41 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 | 检查细节 | 当前页 PNG 或整套总览 | 固定画面 |
 | 播放一段成片 | WebM 或命令行 MP4 | 固定顺序的画面与可解码音轨 |
 
+### 按对象约定交付能力
+
+在「检查 → 按交付格式检查」选择交付目标。可以分别查看普通 PPTX、交互 PPTX 和启动器、交互 HTML、静态阅览、PDF 和视频。选择项只切换检查视角。报告中的 `features` 表示该对象计划保留的能力，`diagnostics` 列出页、对象、损失原因和可选格式。网页代码和素材不会写入预检报告，分享前仍需检查自定义对象名、标识和诊断。
+
+AI 可先运行 `npm run plan -- --capabilities`，或调用 `Yingye.capabilities(target)` 获取格式、单位、动作约束和能力名称。首次生成自由画布后用 `Yingye.prepareProject(p)` 或 `npm run plan -- draft.json --prepare --out=stable.json` 取得带稳定 ID 的工程，后续修改请保留这些 ID。HTML 使用 `data-slide` 和 `data-id`。在 `planExport` 的 `pages[].sources` 中可查到每个 HTML 节点的路径、警告与实际输出 ID，内联文字和表格单元格可能共享一个对象。
+
+下例要求第一页的标题能整段编辑、按钮能触发动画。可在工程顶层保存 `delivery`，也可只在单次调用中传入。如果换成静态格式，无法满足的要求会阻止导出。
+
+~~~js
+const p = Yingye.getProject()
+p.delivery = {
+  requires: [
+    {slideId:'reveal', objectId:'title', ability:'editText'},
+    {slideId:'reveal', objectId:'button', ability:'click'}
+  ]
+}
+const plan = Yingye.planExport(p, {target:'pptx'})
+if (plan.canExport) {
+  const file = await Yingye.exportPptx(p)
+  const actual = await Yingye.verifyExport(file, {plan})
+  console.log(actual.ok, actual.errors, actual.host)
+}
+~~~
+
+- `requireInteractive:true` 要求保留已有的动作、链接、媒体、模型和网页能力。`offline:true` 禁止运行依赖联网的网页或加载项。`allowExternalRuntime:false` 拒绝依赖本机播放器的打包方式。各选项默认不限制。特定对象用 `requires` 更精确。
+- 当约定无法满足时，`planExport` 给出 `canExport:false`，实际导出会拒绝。PPTX 带约定时还会回读成稿核验结构。命令行 `plan` 的退出码 0 表示通过本次检查，2 表示能力或文件不匹配，1 表示输入或执行错误。
+- `verifyExport` 检查幻灯片顺序、对象键、跳转、触发源与目标和工作簿等部件。它不代替 Open XML 架构验证或 PowerPoint 放映，`HOST_NOT_RUN` 表示没有采集记录，`STATIC_CAPTURED` 仅表示静态采集清单与成稿相符。放映需要另行验证。
+- 命令行 `export` 支持 `--plan` 随主文件另存预检、`--require-interactive`、`--offline` 和 `--no-runtime`。要求应用于同一次导出请求中的所有格式。要单独导出静态副本，请另发请求并明确放宽相应要求。
+
+~~~sh
+npm run demo:triggers
+npm run plan -- dist/Triggers/Triggers.json --target=pptx --require-interactive --out=.build/plan.json
+npm run plan -- dist/Triggers/Triggers.json --verify=dist/Triggers/Triggers.pptx --out=.build/check.json
+~~~
+
 ## AI 设计与修改
 
 「AI 设计」可复制网页、自由画布或自动排版提示词。将返回的 HTML 片段或工程 JSON 粘贴进窗口，选择追加或替换。编辑器在本机解析，不会自行向模型服务发送文件。选择「转为自由画布」可逐对象修改网页内容，转换会固定当次布局。保留原 HTML 以便日后重新排版。

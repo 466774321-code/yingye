@@ -899,6 +899,40 @@ function trialPanel(parent,index,report,ticket){
     picker.click()
   },'full ghost')
 }
+function deliveryPanel(){
+  const area=node('details',ed)
+  node('summary',area,'按交付格式检查')
+  const select=field(area,'目标格式','select','pptx',null,{values:deliveryNames})
+  select.id='deliveryTarget'
+  const report=node('div',area)
+  report.id='deliveryReport'
+  const render=()=>{
+    report.replaceChildren()
+    try{
+      const data=planExport(project,{target:select.value})
+      const {summary:s,diagnostics:list}=data
+      const errors=list.filter(d=>d.severity==='error')
+      const title=errors.length?'未满足 '+errors.length+' 项要求':'可导出'
+      help(title+' · '+s.objects+' 个对象，'+s.editableText+' / '+s.text+' 段文字可整段编辑。',report)
+      if(s.webviews)help('网页 '+s.webviews+' 个，'+s.posters+' 个仅显示封面，'+s.online+' 个需联网。',report)
+      if(s.clicks)help('单击触发源 '+s.clicks+' 个。PowerPoint 放映需要另行实测。',report)
+      const rows=[...errors,...list.filter(d=>d.severity!=='error')]
+      for(const d of rows.slice(0,6)){
+        const label=(d.index!=null?'第 '+(d.index+1)+' 页 ':'')+(d.objectId?d.objectId+' · ':'')
+        const note=help(label+d.message,report)
+        if(d.severity!=='info')note.className='warning'
+      }
+      if(list.length>6)help('其余 '+(list.length-6)+' 条见 JSON 报告。',report)
+      action(report,'保存交付检查 JSON',()=>{
+        const plan=planExport(project,{target:select.value})
+        save(new Blob([JSON.stringify(plan,null,2)],{type:'application/json'}),project.name+'.'+select.value+'.plan.json')
+      },'full ghost')
+    }catch(e){help(e.message,report).className='warning'}
+  }
+  select.onchange=render
+  area.ontoggle=()=>{if(area.open)render()}
+  area.open=!!project.delivery
+}
 async function reviewPanel(ticket){
   heading('导出检查')
   const result=getEditability(project)
@@ -909,6 +943,7 @@ async function reviewPanel(ticket){
   if(result.text.total)help('文字层中可继续编辑 '+result.text.editable+' / '+result.text.total+'。',area)
   help('图片和模型按原生图片、模型计数。组合按内部对象计数。',area)
   field(ed,'导出方式','select',result.mode,v=>project.mode=v,{values:{balanced:'智能平衡',edit:'编辑优先',visual:'视觉优先'},rebuild:true})
+  deliveryPanel()
   if(project.fonts?.length){
     help('自定义字体保存在工程内。开启嵌入前请确认可随文件共享。未嵌入时，播放电脑需要安装该字体。')
     for(const f of project.fonts){

@@ -10,6 +10,7 @@ async function release(){
   const files=[
     'LICENSE','README.md','docs/guide.md','docs/upgrade-plan.md','docs/showcase.jpg','build.cjs','package.json','package-lock.json',
     '.gitignore','.gitattributes','tests/studio.cjs','tests/webview.cjs','tests/web-package.cjs','tests/statistics.cjs','tests/interactions.cjs',
+    'tests/delivery.cjs',
     'tests/clip.mp4','tests/openxml/Program.cs','tests/openxml/Validate.csproj'
   ]
   const folders={src:/\.(js|html|css)$/,scripts:/\.(cjs|cmd)$/,assets:/\.(jpg|png|glb|xml)$/}

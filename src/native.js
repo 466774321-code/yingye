@@ -578,6 +578,7 @@ async function exportDeck(input,options={}){
   if(options.mode) p.mode=options.mode
   await prepareFonts(p)
   ensureValid(p)
+  const plan=enforceDelivery(p,office?'officeBundle':'pptx',options)
   const deck=new PptxGenJS()
   deck.layout='LAYOUT_WIDE';deck.author='映页';deck.title=p.name
   deck.theme={headFontFace:p.design?.tokens?.headingFont||font,bodyFontFace:p.design?.tokens?.bodyFont||font,lang:'zh-CN'}
@@ -616,7 +617,12 @@ async function exportDeck(input,options={}){
     if(options.progress) options.progress(i+1,p.slides.length)
   }
   if(masterPage) pages.push(masterPage)
-  return finishNative(await deck.write({outputType:'blob',compression:true}),p,pages,office)
+  const blob=await finishNative(await deck.write({outputType:'blob',compression:true}),p,pages,office)
+  if(plan){
+    const check=await verifyExport(blob,{plan})
+    if(!check.ok)throw Error(check.errors.join('\n'))
+  }
+  return blob
 }
 // PptxGenJS 4.0.1 puts the notes master after the slide list, and emits a
 // third axis ID even for two-axis plots. Keep the fix local to these parts.

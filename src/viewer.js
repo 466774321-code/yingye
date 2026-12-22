@@ -4,6 +4,7 @@ async function viewerData(input=project,options={}){
   const p=copyTree(input)
   await prepareFonts(p)
   ensureValid(p)
+  enforceDelivery(p,options.interactive===true?'interactiveHtml':'viewer',options)
   const width=options.width??1600,quality=options.quality??.94
   if(!Number.isInteger(width)||width<320||width>3840||!unit(quality)||!quality)throw Error('阅览宽度须为 320 至 3840 像素，质量须大于 0 且不超过 1')
   const targets=new Map(p.slides.map((s,i)=>[s.id,i]))

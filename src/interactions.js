@@ -28,7 +28,8 @@ function interactionErrors(page,actions,mode){
     const label='交互 '+(i+1)
     if(!triggerKey(a?.id)||ids.has(a.id)){errors.push(label+' 的动作 ID 无效或重复');continue}
     ids.add(a.id)
-    if(a.on?.event!=='click'||a.mode!=='once'||!Array.isArray(a.effects)||!a.effects.length||a.effects.length>128){
+    if(a.on?.event!=='click'||a.mode!=='once'||Object.keys(a).some(k=>!['id','on','mode','effects'].includes(k))||
+      Object.keys(a.on).some(k=>!['event','sourceId'].includes(k))||!Array.isArray(a.effects)||!a.effects.length||a.effects.length>128){
       errors.push(label+' 需要 click、once 和 1 至 128 个目标效果');continue
     }
     const src=a.on.sourceId

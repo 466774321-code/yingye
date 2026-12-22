@@ -1,29 +1,30 @@
 const fs=require('node:fs')
 const path=require('node:path')
+const {stageOutput}=require('./output.cjs')
 const {withStudio,writeBlob,exportPptx}=require('./browser.cjs')
 
 async function main(){
   const [input,destination,...flags]=process.argv.slice(2)
-  if(!input||!destination) throw Error('用法 node scripts/export.cjs 输入 输出.pptx [--stats | --web] [--sheet=表名] [--entry=index.html] [--live] [--png] [--pdf] [--viewer] [--interactive] [--office]')
+  if(!input||!destination) throw Error('用法 node scripts/export.cjs 输入 输出.pptx [--stats | --web] [--sheet=表名] [--entry=index.html] [--live] [--png] [--pdf] [--viewer] [--interactive] [--office] [--require-interactive] [--offline] [--plan]')
   const web=flags.includes('--web'),stats=flags.includes('--stats'),live=flags.includes('--live')
   if(web&&stats)throw Error('--web 和 --stats 请选择一种输入方式。')
   if(stats&&(live||flags.includes('--office')))throw Error('统计汇报使用原生图表，无须 --live 或 --office。')
-  const options={}
+  const options={},requirements={}
+  if(flags.includes('--require-interactive'))requirements.requireInteractive=true
+  if(flags.includes('--offline'))requirements.offline=true
+  if(flags.includes('--no-runtime'))requirements.allowExternalRuntime=false
   for(const arg of flags){
-    if(['--web','--stats','--live','--png','--pdf','--viewer','--interactive','--office'].includes(arg))continue
+    if(['--web','--stats','--live','--png','--pdf','--viewer','--interactive','--office','--require-interactive','--offline','--plan','--no-runtime'].includes(arg))continue
     const opt=arg.match(/^--(entry|sheet|orientation|order|chart|output|title|source)=(.+)$/)
     if(!opt)throw Error('未知选项 '+arg)
     const [,key,value]=opt
     if(key==='entry'?!web:!stats)throw Error(arg+' 需要同时使用 '+(key==='entry'?'--web':'--stats'))
     options[key==='chart'?'chartType':key]=value
   }
-  const out=path.resolve(destination)
-  if(!/\.pptx$/i.test(out)||path.resolve(input)===out) throw Error('请指定独立的 .pptx 输出文件')
-  const stem=out.replace(/\.pptx$/i,'')
-  if([stem+'.review.json',stem+'.png',stem+'.pdf',stem+'-viewer.html',stem+'-interactive.html',stem+'-PowerPoint.zip'].includes(path.resolve(input)))throw Error('输入文件和输出副本同名，请更改输出名称。')
+  if(!/\.pptx$/i.test(destination)||path.resolve(input)===path.resolve(destination))throw Error('请指定独立的 .pptx 输出文件')
   const src=web||stats?null:fs.readFileSync(input,'utf8')
-  fs.mkdirSync(path.dirname(out),{recursive:true})
-  await withStudio(async page=>{
+  await stageOutput(destination,async out=>withStudio(async page=>{
+    const stem=out.replace(/\.pptx$/i,'')
     if(web||stats){
       // Use a real browser FileList to share the same path resolution,
       // archive limits and file selection as the offline editor.
@@ -45,9 +46,18 @@ async function main(){
       const control=document.getElementById('exportInput')
       const p=stats?Yingye.statisticsProject(control.data,options):control?control.data:Yingye.parse(raw)
       control?.remove()
-      Yingye.preview(p)
+      Yingye.preview(Yingye.prepareProject(p))
       return p.slides.length
     },{raw:src,stats,options})
+    const plan=await page.evaluate(({live,requirements})=>{
+      const p=Yingye.getProject()
+      if(Object.keys(requirements).length){
+        p.delivery={...p.delivery,...requirements}
+        Yingye.preview(p)
+      }
+      return Yingye.planExport(p,{target:live?'officeBundle':'pptx'})
+    },{live,requirements})
+    if(flags.includes('--plan'))fs.writeFileSync(stem+'.plan.json',JSON.stringify(plan,null,2))
     const summary=await page.evaluate(async()=>Yingye.review())
     fs.writeFileSync(stem+'.review.json',JSON.stringify(summary,null,2))
     if(summary.errors.length) throw Error(summary.errors.join('\n'))
@@ -78,6 +88,6 @@ async function main(){
       const notes=new Set([...s.warnings,...s.problems.map(v=>v.message)])
       if(notes.size) console.log('第 '+(s.index+1)+' 页',...notes)
     }
-  })
+  }),{inputs:[input]})
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

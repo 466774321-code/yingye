@@ -1,0 +1,61 @@
+// Preflight and artifact inspection use the same offline engine as the editor.
+const fs=require('node:fs')
+const path=require('node:path')
+const {withStudio}=require('./browser.cjs')
+async function main(){
+  const flags={},options={}
+  let input
+  for(const arg of process.argv.slice(2)){
+    if(arg==='--require-interactive')options.requireInteractive=true
+    else if(arg==='--offline')options.offline=true
+    else if(arg==='--no-runtime')options.allowExternalRuntime=false
+    else if(arg==='--capabilities')flags.catalog=true
+    else if(arg==='--prepare')flags.prepare=true
+    else if(/^--(target|mode|out|verify|evidence)=(.+)$/.test(arg)){
+      const i=arg.indexOf('='),key=arg.slice(2,i)
+      ;(['target','mode'].includes(key)?options:flags)[key]=arg.slice(i+1)
+    }else if(!input&&!arg.startsWith('-'))input=arg
+    else throw Error('未知选项 '+arg)
+  }
+  if(!input&&!flags.catalog&&!flags.verify)throw Error('用法 npm run plan -- 工程.json [--target=pptx] [--verify=成稿.pptx] [--out=报告.json]，或使用 --capabilities')
+  if(flags.prepare&&(!input||flags.verify||flags.catalog))throw Error('--prepare 需要单独提供一个输入工程')
+  if(flags.catalog&&(input||flags.verify))throw Error('--capabilities 无需输入工程或成稿')
+  if(flags.evidence&&!flags.verify)throw Error('--evidence 需要配合 --verify')
+  if(flags.verify&&!['pptx','officeBundle'].includes(options.target??'pptx'))throw Error('--verify 支持 PPTX 成稿')
+  if(flags.out&&[input,flags.verify,flags.evidence].some(f=>f&&path.resolve(f)===path.resolve(flags.out)))throw Error('报告不能覆盖输入文件')
+  const payload={options,raw:input?fs.readFileSync(input,'utf8'):null,catalog:flags.catalog,prepare:flags.prepare,
+    evidence:flags.evidence?JSON.parse(fs.readFileSync(flags.evidence,'utf8')):undefined}
+  const data=await withStudio(async page=>{
+    if(flags.verify){
+      await page.evaluate(()=>{
+        const picker=document.createElement('input')
+        picker.id='verifyFile';picker.type='file';picker.hidden=true
+        document.body.append(picker)
+      })
+      await page.locator('#verifyFile').setInputFiles(path.resolve(flags.verify))
+    }
+    return page.evaluate(async({raw,options,catalog,prepare,evidence})=>{
+      if(catalog)return Yingye.capabilities(options.target)
+      const project=raw==null?null:Yingye.parse(raw)
+      if(prepare)return Yingye.prepareProject(project)
+      const plan=project?Yingye.planExport(Yingye.prepareProject(project),options):undefined
+      const file=document.getElementById('verifyFile')?.files[0]
+      if(!file)return plan
+      const verification=await Yingye.verifyExport(file,{plan,evidence})
+      return {...plan,verification}
+    },payload)
+  })
+  const json=JSON.stringify(data,null,2)+'\n'
+  if(flags.out){
+    const dest=path.resolve(flags.out)
+    fs.mkdirSync(path.dirname(dest),{recursive:true})
+    const tmp=fs.mkdtempSync(path.join(path.dirname(dest),'.yy-check-'))
+    try{
+      fs.writeFileSync(path.join(tmp,'report.json'),json)
+      fs.renameSync(path.join(tmp,'report.json'),dest)
+    }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+    console.log(dest)
+  }else process.stdout.write(json)
+  if(!flags.prepare&&(data.canExport===false||data.verification?.ok===false||data.verification?.host.status==='EVIDENCE_MISMATCH'))process.exitCode=2
+}
+main().catch(e=>{console.error(e.message);process.exitCode=1})

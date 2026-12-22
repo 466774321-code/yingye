@@ -5,6 +5,7 @@ async function exportPdf(input=project,options={}){
   const p=copyTree(input)
   await prepareFonts(p)
   ensureValid(p)
+  enforceDelivery(p,'pdf',options)
   const width=Math.round(options.width??1920),quality=options.quality??.958
   if(!Number.isInteger(width)||width<320||width>5120||!unit(quality)||quality===0)throw Error('PDF 宽度须为 320 到 5120 像素，质量应大于 0 且不超过 1')
   const enc=new TextEncoder(),parts=[],offsets=[0]

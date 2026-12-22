@@ -7,6 +7,7 @@ async function createTimeline(input=project,options={}){
   const p=copyTree(input)
   await prepareFonts(p)
   ensureValid(p)
+  enforceDelivery(p,'video',options)
   const width=Math.round(clamp(options.width||1280,160,3840))
   const canvas=canvasOf(width,width*H/W)
   const hold=clamp(options.hold??1700,0,600000)

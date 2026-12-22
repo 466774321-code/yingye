@@ -90,7 +90,7 @@ function localOfficeLauncher(){
 }
 async function exportOfficeBundle(input=project,options={}){
   const p=copyTree(input),config=officeConfig(options),zip=new JSZip()
-  const data=await exportDeck(p,{office:config,progress:options.progress})
+  const data=await exportDeck(p,{...options,office:config})
   zip.file('slides.pptx',await data.arrayBuffer(),{compression:'STORE'})
   const local=config.baseUrl==='https://localhost:3000/'
   if(local&&config.storeType==='Registry'&&!options.full){

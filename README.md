@@ -98,13 +98,18 @@ npm run build
 命令行和测试需要 Chrome 或 Chromium。可用环境变量 `CHROME` 指向浏览器可执行文件。构建后，把上面的 HTML 存为 `slide.html`，即可从命令行导出。
 
 ~~~sh
+npm run plan -- slide.html --target=pptx --out=.build/plan.json
 npm run export -- slide.html .build/tide.pptx --pdf --viewer
+npm run plan -- slide.html --verify=.build/tide.pptx --out=.build/check.json
+npm run demo:triggers
 npm run export -- ./site .build/demo.pptx --web --live --office --interactive
 npm test
 npm run release
 ~~~
 
-- `export` 同时生成总览 PNG 和检查报告。输入也可以是已保存的工程 JSON。
+- 「检查 → 按交付格式检查」与 `plan` 共享[交付规则](docs/guide.md#按对象约定交付能力)，列出每个对象能否编辑、点击或运行。传入 `--verify` 可回读成稿核对实际结构。
+- `export` 同时生成总览 PNG 和检查报告。可用已保存的工程 JSON。全部请求的格式生成成功后才替换旧文件。
+- `demo:triggers` 生成两页原生单击触发样例。这项能力在目标 PowerPoint 上仍需实测。
 - `test` 构建离线版并运行浏览器回归测试。媒体测试需要浏览器支持 H.264。
 - `release` 在 `.build/release/` 生成独立编辑器 `Yingye.html` 和包含源码、文档及成稿的 `Yingye-source.zip`。
 
