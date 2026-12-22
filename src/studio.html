@@ -137,10 +137,15 @@
 </dialog>
 <dialog id="webEditor">
   <div class="dialogTitle"><h2>交互网页</h2><button id="closeWeb" aria-label="关闭网页编辑器" data-icon="close"></button></div>
-  <div class="row">
+  <div class="row webSource">
     <select id="webMode" aria-label="网页来源"><option value="code">本地代码</option><option value="url">在线网址</option></select>
     <input id="webName" aria-label="网页名称" placeholder="网页名称">
-    <button id="loadWeb" class="ghost" data-icon="folder">打开 HTML</button>
+    <button id="loadWeb" class="ghost" data-icon="folder">打开 HTML 或 ZIP</button>
+    <button id="loadWebFolder" class="ghost">选择文件夹</button>
+  </div>
+  <div id="webPackage" class="row" hidden>
+    <label for="webEntry">入口文件</label><select id="webEntry"></select>
+    <span id="webSize"></span>
   </div>
   <div class="webPanes">
     <div id="webAddress" hidden>
@@ -194,6 +199,7 @@
 <script src="launch.js"></script>
 <script src="scene.js"></script>
 <script src="web-runtime.js"></script>
+<script src="web-package.js"></script>
 <script src="webview.js"></script>
 <script src="poses.js"></script>
 <script src="vector.js"></script>

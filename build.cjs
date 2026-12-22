@@ -43,6 +43,7 @@ const modelXML=read('assets/model.xml')
 const assets=Object.entries({photos,credits,headphones,modelXML,starterProject}).map(([key,value])=>'const '+key+'='+JSON.stringify(value).replaceAll('<','\\u003c')).join('\n')
 const bundle=(file,name)=>esbuild.buildSync({entryPoints:[file],absWorkingDir:__dirname,bundle:true,minify:true,write:false,globalName:name,legalComments:'inline'}).outputFiles[0].text
 const embedded={'viewer-template.js':'const viewerTemplate='+JSON.stringify(readSource('viewer.html')).replaceAll('<','\\u003c'),'assets.js':assets,'model-view.js':bundle('src/model-view.js','modelTools'),'svgpath.js':bundle('svgpath','SvgPath')}
+embedded['web-package.js']=bundle('src/web-package.js','webPackage')
 embedded['web-runtime.js']=readSource('web-runtime.js')+'\nconst webRuntimeSource=sourceLink.toString()+"\\n"+'+JSON.stringify(readSource('web-runtime.js')).replaceAll('<','\\u003c')
 embedded['web-editor.js']='const pendulumSource='+JSON.stringify(readSource('pendulum.html')).replaceAll('<','\\u003c')+'\n'+readSource('web-editor.js')
 embedded['office.js']=readSource('office.js')+'\nconst officePlayer='+JSON.stringify(readSource('office-player.html')).replaceAll('<','\\u003c')+
@@ -56,7 +57,9 @@ const html=readSource('studio.html').replace('<link rel="stylesheet" href="studi
   if(!file.includes('node_modules')) new Function(source)
   return '<script>\n'+source.replace(/<\/script/gi,'<\\/script')+'\n</script>'
 })
-const licenses=['pptxgenjs/LICENSE','svgpath/LICENSE','three/LICENSE','jszip/LICENSE.markdown'].map(path=>read('node_modules/'+path)).join('\n')
+const licenses=['pptxgenjs/LICENSE','svgpath/LICENSE','three/LICENSE','jszip/LICENSE.markdown',
+  'parse5/LICENSE','entities/LICENSE','css-tree/LICENSE','mdn-data/LICENSE','source-map-js/LICENSE','parse-srcset/LICENSE']
+  .map(path=>read('node_modules/'+path)).join('\n')
 fs.mkdirSync(path.dirname(output),{recursive:true})
 fs.writeFileSync(output,html+'\n<!-- '+licenses.replaceAll('--','—')+' -->')
 console.log(output+' 已构建，'+(Buffer.byteLength(html)/1048576).toFixed(1)+' MiB')

@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs",
+    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs",
     "export": "node scripts/export.cjs",
     "demo:pendulum": "npm run build && node scripts/pendulum.cjs",
     "demo:multi-web": "npm run build && node scripts/multi-web.cjs",
@@ -13,7 +13,10 @@
     "film": "node scripts/film.cjs"
   },
   "dependencies": {
+    "css-tree": "^3.2.1",
     "jszip": "^3.10.1",
+    "parse-srcset": "^1.0.2",
+    "parse5": "^8.1.1",
     "pptxgenjs": "4.0.1",
     "svgpath": "^2.6.0",
     "three": "^0.170.0"

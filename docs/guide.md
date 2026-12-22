@@ -151,6 +151,15 @@ HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在
 
 本地代码可包含内联 HTML、CSS、JavaScript、SVG 和 Canvas，`poster` 可指定本地图片资源。网页在单独的沙盒中运行，需自带图片、字体、脚本等资源。外部脚本、远程数据请求及嵌套网页受限。不要把私钥或口令写进文稿。放映时网页显示在普通画面上方，建议给每个网页留出独立区域。PowerPoint 交互导出要求网页位于画布顶层，且没有旋转、翻转或矩阵变换。
 
+### 导入带素材的本地网页
+
+打开「交互网页」，点击「选择文件夹」或「打开 HTML 或 ZIP」。网站有多个页面时可在「入口文件」切换，默认优先根目录的 index.html。一个网页图层对应一个入口。切换入口会重新生成代码，手动改写代码后入口选择器会收起。要并排演示两个页面，请分别插入两个图层。
+
+- 选择构建完成的静态网页目录。入口、样式表和脚本使用 UTF-8，文件名区分大小写。支持本地 CSS 的 @import 和 url()、图片的 srcset、独立 JS、SVG 图片、字体和常用音视频。相对路径从引用它的文件开始解析。以 / 开头的路径从网页包根目录解析。
+- 仅打包明确引用的文件。导入时不会运行网页或下载外部依赖。缺文件时会提示引用位置，保留编辑框内的原代码。请检查资源清单，勿将私有信息打包进文稿。单个 ZIP 最大 64 MiB，单个网页的资源读取和打包各限 24 MiB，重复内嵌也计入预算。
+- 请先用项目本身的构建工具合并模块依赖。动态拼接的文件名、依赖网络的 fetch、嵌套网页、服务端程序、跨页导航和带外部依赖的模块不会自动转换。普通外链脚本转为内联代码，带 defer 的经典脚本移到文档末尾，异步加载时序可能有变化。预览通过后再导出。
+- 导出交互 HTML 或交互 PPTX 后，无需保留原网页文件夹。Windows 仍用同一份两文件启动包。普通 PPTX 只带封面。命令行导入不会自动运行脚本截图，需要自选封面时请在编辑器里操作。
+
 ### 使用互联网网址
 
 选择「更多插入工具 → 交互网页 → 在线网址」。如果网站提供「嵌入」按钮，把嵌入代码中 `iframe` 的 `src` 地址填入网址框。填写完整的公开 HTTPS 地址，点击「运行预览」确认该网站允许嵌入。在线页面请用本地图片作为封面。下面是 [PhET 中文钟摆实验](https://phet.colorado.edu/zh_CN/simulations/pendulum-lab)对应的图层。
@@ -223,6 +232,8 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | exportPptx(p, {office:{}}) | 返回交互 PPTX。未传 office 时，网页区域只保留封面 |
 | exportOfficeBundle(p, options) | 本机默认返回两文件 ZIP。full 设为 true 时保留开发文件。组织部署可传 baseUrl、storeType（EXCatalog 或 FileSystem）和共享路径 store |
 | exportInteractive(p) | 异步返回自带交互网页的单文件 HTML |
+| importWeb(input, {entry}) | 异步打包单个 HTML File、ZIP File / Blob、文件夹 FileList 或 File 数组，返回 html、name、entry、resources 和 bytes。第二个参数可省略 |
+| webProject(input, {entry}) | 输入同上，异步生成全页交互的单页工程。默认单击空白不换页 |
 | appendProject(base, extra)、toCanvas(p, index) | 合并工程，或把指定页解析为自由画布 |
 | wordArt、wordArtNames、warpNames | 预设样式及名称表，wordArt('neon', 96) 返回普通文字属性 |
 | textStacks(p, index)、replaceStack(p, index, id, text) | 检测整组叠字，或生成局部修改过的新工程 |
@@ -297,10 +308,14 @@ npm run build
 npm test
 npm run export -- 工程.json 成品.pptx --png --pdf --viewer
 npm run export -- 交互工程.json 兼容版.pptx --interactive --office
+npm run export -- ./site 课堂.pptx --web --live --office --interactive
+npm run export -- 课件.zip 电路.pptx --web --entry=experiments/circuit.html --live
 npm run film -- 工程.json 演示.mp4 1920 30 --media=all --hold=2000 --click-delay=600
 node build.cjs --project 工程.json 独立演示.html
 npm run release
 ~~~
+
+加 `--web` 时，输入为本地网页文件夹、ZIP 或单个 HTML。可用 `--entry=相对路径` 选定入口。加 `--live` 时主输出文件为交互 PPTX，播放需要已配置的播放器。
 
 命令行导出也接受由 article 组成的 HTML 片段。除 PPTX 外会生成同名总览 PNG 和 review.json，--png 另存逐页 1920 × 1080 预览。--pdf 和 --viewer 另存静态 PDF 及阅览 HTML。含交互网页时，--interactive 另存离线交互 HTML，--office 另存含交互 PPTX 和启动器的 ZIP。MP4 需要支持 libx264 和 AAC 的 FFmpeg，可用 FFMPEG 指定可执行文件。帧宽为 32 的倍数，帧率取 1 至 60 的整数。媒体策略为 auto、all 或 poster，默认 auto。独立演示包含编辑器、指定工程和该工程用到的内置素材。「文件 → 恢复初始演示」可重新载入初始内容。release 默认写入 .build/release。
 
@@ -316,7 +331,7 @@ dotnet run --project tests/openxml -- .build/test/*.pptx
 | --- | --- |
 | 场景、网页布局与绘制 | [scene.js](../src/scene.js)、[web.js](../src/web.js)、[vector.js](../src/vector.js)、[canvas.js](../src/canvas.js) |
 | PowerPoint 导入与导出 | [import.js](../src/import.js)、[native.js](../src/native.js)、[motion.js](../src/motion.js)、[fonts.js](../src/fonts.js) |
-| 交互网页 | [web-editor.js](../src/web-editor.js)、[web-runtime.js](../src/web-runtime.js)、[office.js](../src/office.js)、[启动器](../scripts/office-launch.cmd)、[多网页测试](../tests/webview.cjs) |
+| 交互网页 | [网页打包](../src/web-package.js)、[web-editor.js](../src/web-editor.js)、[web-runtime.js](../src/web-runtime.js)、[office.js](../src/office.js)、[启动器](../scripts/office-launch.cmd)、[多网页测试](../tests/webview.cjs)、[导入测试](../tests/web-package.cjs) |
 | 文字、公式、表格与图表 | [art-text.js](../src/art-text.js)、[math.js](../src/math.js)、[data.js](../src/data.js) |
 | 图片与模型 | [picture.js](../src/picture.js)、[poses.js](../src/poses.js)、[model-view.js](../src/model-view.js) |
 | 编辑器 | [studio.html](../src/studio.html)、[studio.js](../src/studio.js)、[editor.js](../src/editor.js)、[controls.js](../src/controls.js) |

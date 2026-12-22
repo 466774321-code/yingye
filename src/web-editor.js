@@ -52,8 +52,15 @@ function editWebview(target,initial){
   const original=target||initial||{type:'webview',name:'正弦波',x:160,y:90,w:960,h:540,...webStarter}
   const inputs={html:$('webHtml'),css:$('webCss'),javascript:$('webJavascript')}
   const mode=$('webMode'),url=$('webUrl'),online=()=>mode.value==='url'
+  const picker=$('webPackage'),entry=$('webEntry'),size=$('webSize')
   const posters={url:original.url?original.poster:undefined,code:original.url?undefined:original.poster}
-  let poster=original.poster,session,frame,pending,autoCapture
+  let poster=original.poster,session,frame,pending,autoCapture,sourceFiles,importId=0
+  function busy(flag){
+    for(const id of ['webRun','applyWeb','loadWeb','loadWebFolder','webEntry','webMode','webName','loadWebPoster'])$(id).disabled=flag
+    for(const input of Object.values(inputs))input.readOnly=flag
+  }
+  busy(false)
+  entry.replaceChildren()
   function note(message,error=false){
     status.textContent=message
     status.classList.toggle('warning',error)
@@ -91,11 +98,12 @@ function editWebview(target,initial){
   }
   function changed(){
     if(frame)stop()
-    note(online()?'预览将访问所填网站。网址会保存在文稿中，网站内容不会打包。':'仅运行你信任的代码。网页资源需内嵌，普通 PPTX 显示封面。')
+    note(online()?'预览将访问所填网站。网址会保存在文稿中，网站内容不会打包。':'网页有配套图片、样式或脚本时，请选择文件夹或 ZIP。仅运行你信任的代码。')
   }
   function updateMode(){
     stop()
-    $('webCode').hidden=$('loadWeb').hidden=$('webSnap').hidden=online()
+    $('webCode').hidden=$('loadWeb').hidden=$('loadWebFolder').hidden=$('webSnap').hidden=online()
+    picker.hidden=online()||!sourceFiles
     $('webAddress').hidden=!online()
     if(online())host.textContent='点“运行预览”访问在线网址'
     poster=posters[mode.value]
@@ -112,6 +120,8 @@ function editWebview(target,initial){
     note('已截取当前画面。请核对下方封面，复杂效果可换用本地图片。')
   }
   dialog.onclose=()=>{
+    importId++;sourceFiles=null
+    entry.replaceChildren()
     stop()
     window.removeEventListener('message',onMessage)
     cover.removeAttribute('src')
@@ -119,7 +129,14 @@ function editWebview(target,initial){
   window.addEventListener('message',onMessage)
   for(const [key,el] of Object.entries(inputs)){
     el.value=original[key]||''
-    el.oninput=changed
+    el.oninput=()=>{
+      if(sourceFiles){
+        sourceFiles=null
+        picker.hidden=true
+        entry.replaceChildren()
+      }
+      changed()
+    }
   }
   $('webName').value=original.name||'交互网页'
   url.value=original.url||''
@@ -134,12 +151,45 @@ function editWebview(target,initial){
     updateMode()
   }
   for(const b of dialog.querySelectorAll('[data-web-tab]'))b.onclick=()=>tab(b.dataset.webTab)
-  $('loadWeb').onclick=()=>chooseFile('.htm,.html',async file=>{
-    inputs.html.value=await file.text()
-    inputs.css.value=inputs.javascript.value=''
-    $('webName').value=file.name.replace(/\.html?$/i,'')
-    tab('html');poster=null;showCover();changed()
-  },e=>note(e.message,true))
+  async function importFiles(input){
+    const id=++importId
+    busy(true)
+    note('正在检查网页和引用的文件…')
+    try{
+      if(input){
+        const files=await webPackage.open(input)
+        if(id!==importId)return
+        sourceFiles=files
+        entry.replaceChildren(...files.entries.map(path=>new Option(path,path)))
+        picker.hidden=false
+      }
+      size.textContent=size.title=''
+      const result=await sourceFiles.pack(entry.value)
+      if(id!==importId)return
+      stop()
+      inputs.html.value=result.html
+      inputs.css.value=inputs.javascript.value=''
+      $('webName').value=result.name
+      const volume=result.bytes<1048576?Math.ceil(result.bytes/1024)+' KiB':(result.bytes/1048576).toFixed(1)+' MiB'
+      size.textContent='已内嵌 '+result.resources.length+' 个资源 · '+volume
+      size.title=result.resources.join('\n')
+      tab('html');poster=null;showCover()
+      note('网页已打包，尚未执行。请核对来源后运行预览并截取封面。')
+    }catch(e){
+      if(id===importId){
+        size.textContent='未载入'
+        note(e.message+' 已保留原来的代码。',true)
+      }
+    }finally{if(id===importId)busy(false)}
+  }
+  entry.onchange=()=>importFiles()
+  $('loadWeb').onclick=()=>chooseFile('.htm,.html,.zip',importFiles,e=>note(e.message,true))
+  $('loadWebFolder').onclick=()=>{
+    const input=document.createElement('input')
+    input.type='file';input.webkitdirectory=true;input.multiple=true
+    input.onchange=()=>{if(input.files.length)importFiles(input.files)}
+    input.click()
+  }
   $('webRun').onclick=()=>{
     stop()
     try{

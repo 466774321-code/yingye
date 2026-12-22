@@ -44,7 +44,7 @@ npm run build
 
 ## 交互网页
 
-在「更多插入工具 → 交互网页」里选择「本地代码」或「在线网址」。本地网页可打开 HTML 文件或分别编写 HTML、CSS 和 JavaScript。在线网页填写网站提供的 HTTPS 嵌入地址。确认来源后点击「运行预览」。放映时分别点击「启动交互」或「载入网页」。每个网页在独立的沙盒中运行。
+在「更多插入工具 → 交互网页」里选择「本地代码」或「在线网址」。本地网页可直接选 **文件夹、ZIP 或单个 HTML**，也可分别编写 HTML、CSS 和 JavaScript。映页会沿入口文件查找本地样式表、脚本、图片、字体和音视频，打包进文稿。多个入口可以切换。在线网页填写网站提供的 HTTPS 嵌入地址。确认来源后点击「运行预览」。放映时分别点击「启动交互」或「载入网页」。每个网页在独立的沙盒中运行。
 
 | 想做什么 | 选哪种导出 |
 | --- | --- |
@@ -88,6 +88,7 @@ npm run build
 
 ~~~sh
 npm run export -- slide.html .build/tide.pptx --pdf --viewer
+npm run export -- ./site .build/demo.pptx --web --live --office --interactive
 npm test
 npm run release
 ~~~

@@ -28,15 +28,15 @@ async function writeBlob(page,file,expression,input){
   if(typeof data!=='string'||!data.startsWith('data:')) throw Error('无效文件输出 '+file)
   fs.writeFileSync(file,Buffer.from(data.slice(data.indexOf(',')+1),'base64'))
 }
-function exportPptx(page,file,key){
-  return writeBlob(page,file,async key=>{
+function exportPptx(page,file,key,options){
+  return writeBlob(page,file,async ({key,options})=>{
     const p=key?window[key]:Yingye.getProject()
-    const blob=await Yingye.exportPptx(p)
+    const blob=await Yingye.exportPptx(p,options)
     return new Promise((resolve,reject)=>{
       const f=new FileReader()
       f.onerror=reject;f.onload=()=>resolve(f.result)
       f.readAsDataURL(blob)
     })
-  },key)
+  },{key,options})
 }
 module.exports={withStudio,writeBlob,exportPptx}

@@ -121,6 +121,11 @@ dialog::backdrop{background:#10152a54;backdrop-filter:blur(3px)}
 #webOutput #officeError:empty{display:none}
 .webPanes{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,11fr);gap:16px;margin:14px 0}
 #webMode{width:126px;flex:none}
+.webSource{flex-wrap:wrap}
+#webName{flex:1;min-width:130px}
+#webPackage{margin:10px 0;color:var(--mute);flex-wrap:wrap}
+#webEntry{width:auto;min-width:100px;max-width:100%;flex:1;text-overflow:ellipsis}
+#webSize{overflow-wrap:anywhere}
 #webAddress p{line-height:1.75;color:var(--mute)}
 #webUrl{margin:8px 0}
 .webPanes textarea{display:block;resize:none;height:calc(100% - 42px);min-height:260px;margin-top:10px}

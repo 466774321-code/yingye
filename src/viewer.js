@@ -44,7 +44,11 @@ async function exportViewer(input=project,options={}){
   if(!items.length)throw Error('请提供至少一份演示')
   const json=JSON.stringify(items).replaceAll('<','\\u003c')
   const online=items.some(book=>book.pages.some(page=>page.webviews?.some(w=>w.url)))
-  const template=online?viewerTemplate.replace("base-uri 'none'","frame-src https:; base-uri 'none'"):viewerTemplate
+  let template=viewerTemplate
+  if(online)template=template.replace("base-uri 'none'","frame-src https:; base-uri 'none'")
+  // A srcdoc frame also inherits the parent's CSP. Let offline widgets use
+  // embedded fonts and media without granting any new network permissions.
+  if(options.interactive===true)template=template.replace("img-src data:; media-src","img-src data: blob:; font-src data: blob:; media-src data: blob:")
   const html=template.replace('/*__WEB_RUNTIME__*/',()=>options.interactive===true?webRuntimeSource:'').replace('__DECKS__',()=>json)
   return new Blob([html],{type:'text/html;charset=utf-8'})
 }

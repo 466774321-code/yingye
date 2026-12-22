@@ -457,6 +457,7 @@ function parseProject(value){
   return raw.startsWith('<')?{name:'网页演示',slides:parseArticles(raw)}:JSON.parse(raw)
 }
 window.Yingye=Object.freeze({
+  importWeb:webPackage.importWeb,webProject:webPackage.webProject,
   version:3,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
   preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,exportInteractive,exportOfficeBundle,
   inspectLayout,renderSlide,renderOverview,motionPlan:motionSummary,createTimeline,renderFrame,exportMovie,detectOverlap,detectOverflow,checkContrast,
