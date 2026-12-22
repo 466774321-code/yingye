@@ -33,15 +33,18 @@ async function main(){
         document.body.append(input)
       },fs.statSync(input).isDirectory())
       await page.locator('#exportInput').setInputFiles(path.resolve(input))
+      // Keep the file read separate from the synchronous preview. Chromium
+      // may collect a pending DevTools promise while laying out many pages.
+      await page.evaluate(async({stats,options})=>{
+        const control=document.getElementById('exportInput')
+        const file=control.webkitdirectory?control.files:control.files[0]
+        control.data=stats?(await Yingye.readSpreadsheet(file,options)).text:await Yingye.webProject(file,options)
+      },{stats,options})
     }
-    const n=await page.evaluate(async({raw,stats,options})=>{
-      const input=document.getElementById('exportInput')
-      let p
-      if(stats){
-        const {text}=await Yingye.readSpreadsheet(input.files[0],options)
-        p=Yingye.statisticsProject(text,options)
-      }else if(input)p=await Yingye.webProject(input.webkitdirectory?input.files:input.files[0],options)
-      else p=Yingye.parse(raw)
+    const n=await page.evaluate(({raw,stats,options})=>{
+      const control=document.getElementById('exportInput')
+      const p=stats?Yingye.statisticsProject(control.data,options):control?control.data:Yingye.parse(raw)
+      control?.remove()
       Yingye.preview(p)
       return p.slides.length
     },{raw:src,stats,options})

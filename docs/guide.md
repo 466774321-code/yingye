@@ -59,7 +59,7 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 
 选择「文件 → 导入统计表 · 生成汇报」或「更多插入工具 → 统计表生成汇报」。点击「国家统计局示例」查看[三页成稿](../examples/Statistics.pptx)的输入和预览。示例整理自国家统计局各年《居民收入和消费支出情况》，可分别核对 [2021 年](https://www.stats.gov.cn/sj/zxfb/202302/t20230203_1901342.html)、[2022 年](https://www.stats.gov.cn/sj/zxfb/202302/t20230203_1901715.html)、[2023 年](https://www.stats.gov.cn/sj/zxfb/202401/t20240116_1946622.html)、[2024 年](https://www.stats.gov.cn/zwfwck/sjfb/202501/t20250117_1958325.html)和 [2025 年](https://www.stats.gov.cn/sj/zxfb/202601/t20260119_1962321.html)原文。金额以元计，名义增速采用当年公布值。
 
-可以从国家数据网站或 Excel 复制一块含表头的矩形区域，也可打开下载的 CSV、TSV 或 XLSX。下面是可粘贴的演示数据。
+可以从国家数据网站或 Excel 复制一块含表头的矩形区域，也可打开下载的 CSV、TSV、XLSX 或保存在本地的静态 HTML。下面是可粘贴的演示数据。
 
 ~~~csv
 车间月报
@@ -75,7 +75,11 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 3. **选择页和图表。** 默认时间序列用折线图，分类数据用横向条形图，可改为柱状图。每张图最多并列三个同单位指标。较长序列按页拆分。切换预览可单独插入一个图表或表格，也可一次追加整套或替换原稿。可用撤销恢复。
 4. **复核和更新。** 汇报标题与数据来源可手填。表格中的「数据来源」进入页脚，「注」进入演讲者备注。标签、重点数字和明细表是独立对象。直接在 PowerPoint 中改图表工作簿时，这些对象不会跟随更新。要同步整稿，请修改原表后重新生成。
 
-导入过程在本地进行，内置样例为固定数据。支持 UTF-8、带字节序标记的 UTF-16 和常见 GB18030 文本。XLSX 可选可见工作表，仅读取保存的单元格值，不执行公式、宏或外部链接。请将旧版 XLS 转存为 XLSX 或 CSV。多层表头、合并单元格、在同一格并列名义和实际增速的内容需先整理为单行表头和独立数值列。每次最多 60 个指标、1000 个类别、100 页。
+**直接使用网页公报。** 在浏览器中复制包含表头的数据表，在空白输入区粘贴或全选后粘贴。也可在「打开表格文件」中选择本地保存的 HTML。内容相同的表格会去重，多张不同表格可切换。请在「数据来源」补充发布机构和原文地址。周边网页脚本和图片不会导入，动态生成的表格建议先在原网页中复制。
+
+居民收支类表格支持按中文数字编号的分组，以及「按常住地分」「按收入来源分」等分项标题。当百分比表头明确标注「括号内为实际增速」时，`5.2（4.8）` 会拆成名义 5.2% 和实际 4.8%。单个数值只记入名义增速。如果表头没有说明括号含义，请先把复合数据拆为数值列。
+
+导入过程在本地进行，内置样例为固定数据。支持 UTF-8、带字节序标记的 UTF-16 和常见 GB18030 文本。XLSX 可选可见工作表，仅读取保存的单元格值，不执行公式、宏或外部链接。部分扩展名为 XLS 的网页表格也能读取。二进制 XLS 请转存为 XLSX 或 CSV。复杂多层表头和跨行合并单元格需先整理为单行表头和独立数值列。每次最多 60 个指标、1000 个类别、100 页。
 
 ### 原生数据对象
 
@@ -262,7 +266,7 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | frameCrop、panorama、poseModel、waveform | 计算取景、生成系列页、重绘三维姿态、从音频提取矢量波形 |
 | parseData(text, {chart:true}) | 解析图表数据。省略第二个参数可解析表格 |
 | parseData(text, {chart:true, gaps:true}) | 空白和缺数标记转为 null，适用于柱状、横向条形和折线图。默认严格校验 |
-| readSpreadsheet(file, {sheet}) | 异步读取本地文件，返回 text、sheets 和当前 sheet。默认选择第一个可见工作表 |
+| readSpreadsheet(file, {sheet}) | 异步读取本地文件，返回 text、sheets 和当前 sheet。XLSX 或 HTML 默认选择首表，sheet 可用名称或从 1 开始的序号，同名优先 |
 | parseStatistics(text, options) | 读取文本或二维数组，返回标题、来源、备注、排序后的 labels、series 和缺失值数量 missing。orientation 可选 auto、rows 或 columns，order 可选 auto 或 source |
 | statisticsProject(text, options) | 生成可直接预览和导出的工程。除解析选项外，可指定 title、source、chartType（auto、line、bar、horizontal）、output（both、chart、table） |
 | fontReport(p) | 列出字体、页码、本机探测情况、回退候选和嵌入选择 |
@@ -338,6 +342,7 @@ npm run export -- ./site 课堂.pptx --web --live --office --interactive
 npm run export -- 课件.zip 电路.pptx --web --entry=experiments/circuit.html --live
 npm run export -- 统计表.csv 统计汇报.pptx --stats --orientation=rows --chart=line
 npm run export -- 统计表.xlsx 明细.pptx --stats --sheet=年度数据 --output=table
+npm run export -- 公报.html 第二张表.pptx --stats --sheet=2
 npm run film -- 工程.json 演示.mp4 1920 30 --media=all --hold=2000 --click-delay=600
 node build.cjs --project 工程.json 独立演示.html
 npm run release

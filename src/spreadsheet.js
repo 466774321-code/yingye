@@ -1,8 +1,47 @@
+// Clipboard HTML and locally saved reports are parsed in a detached template.
+// Only cell text is retained. A page may repeat a table for mobile readers.
+function htmlTables(html){
+  if(html.length>8*1024*1024)throw Error('网页过大，请只复制需要的表格。')
+  const template=document.createElement('template')
+  template.innerHTML=html
+  const doc=template.content
+  doc.querySelectorAll('script,style,iframe,object,embed,noscript,template,svg').forEach(n=>n.remove())
+  const clean=el=>(el?.textContent||'').replace(/\s+/g,' ').trim()
+  const tables=[],seen=new Set()
+  for(const table of doc.querySelectorAll('table')){
+    if(table.querySelector('table')||table.rows.length<2)continue
+    const rows=Array.from(table.rows,row=>Array.from(row.cells,clean))
+    if(!rows.some(row=>row.length>=2))continue
+    const body=rows.map(r=>r.map(cellText).join('\t')).join('\n')
+    if(seen.has(body))continue
+    seen.add(body)
+    let caption=clean(table.caption)
+    if(!caption){
+      let before=table.previousElementSibling||table.parentElement?.previousElementSibling
+      for(let i=0;before&&i<4;i++,before=before.previousElementSibling){
+        const label=clean(before)
+        if(!label)continue
+        if(/^表\s*\d+/.test(label)&&label.length<=100)caption=label
+        break
+      }
+    }
+    const name='表 '+(tables.length+1)+(caption?' · '+caption.replace(/^表\s*\d+\s*/,''):'')
+    tables.push({name,text:caption?cellText(caption)+'\n'+body:body})
+  }
+  return tables
+}
 // Read a worksheet, never recalculate formulas, open external relationships
 // or execute embedded code. Only cached scalar values enter the data editor.
 async function readSpreadsheet(file,{sheet}={}){
   const limit=16*1024*1024
   const large=()=>Error('工作表过大，请导出所需范围的 CSV 或精简工作簿。')
+  function sheetIndex(sheets){
+    if(sheet==null)return 0
+    const key=String(sheet)
+    if(sheets.includes(key))return sheets.indexOf(key)
+    if(/^[1-9]\d*$/.test(key)&&Number(key)<=sheets.length)return Number(key)-1
+    throw Error('找不到工作表 '+key+'，可选：'+sheets.join('、'))
+  }
   if(!(file instanceof Blob)||!file.size)throw Error('请选择非空的 CSV、TSV 或 XLSX 文件。')
   if(file.size>limit)throw large()
   const [a,b]=new Uint8Array(await file.slice(0,2).arrayBuffer())
@@ -15,6 +54,13 @@ async function readSpreadsheet(file,{sheet}={}){
     try{text=new TextDecoder(enc,{fatal:true}).decode(bytes)}
     catch{text=new TextDecoder('gb18030').decode(bytes)}
     if(text.includes('\0'))throw Error('请使用 CSV、TSV 或 XLSX 格式的统计表。')
+    if((/^\s*</.test(text)&&/<table\b/i.test(text))||/\.html?$/i.test(file.name)){
+      const tables=htmlTables(text)
+      if(!tables.length)throw Error('未找到可读取的数据表，请选择含有表格的静态 HTML。')
+      const sheets=tables.map(t=>t.name),selected=tables[sheetIndex(sheets)]
+      return {text:selected.text,sheets,sheet:selected.name}
+    }
+    if(sheet!=null)throw Error('只有 XLSX 和网页表格支持指定工作表。')
     return {text,sheets:[]}
   }
   const zip=await JSZip.loadAsync(file)
@@ -41,8 +87,7 @@ async function readSpreadsheet(file,{sheet}={}){
   const all=childrenNamed(desc(workbook,'sheets'),'sheet').filter(s=>paths.has(relId(s))&&attr(s,'state','visible')==='visible')
   if(!all.length)throw Error('没有可读取的可见工作表。')
   const sheets=all.map(s=>attr(s,'name'))
-  const index=sheet==null?0:sheets.indexOf(sheet)
-  if(index===-1)throw Error('找不到工作表 '+sheet+'，可选：'+sheets.join('、'))
+  const index=sheetIndex(sheets)
   const table=await xml(paths.get(relId(all[index])),true)
   const styles=await xml('xl/styles.xml')
   const strings=await xml('xl/sharedStrings.xml')

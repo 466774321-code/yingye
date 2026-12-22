@@ -52,6 +52,7 @@ function editStatistics(){
       report=statisticsPages(info,{output:$('statsOutput').value,chartType:$('statsChart').value})
       index=0
       note([info.orientation==='rows'?'每行一个指标':'每列一个指标',info.series.length+' 项指标',
+        info.sections.length?info.sections.length+' 个分组':'',
         info.labels.length+(info.time?' 个时期':' 个类别'),info.sorted?'已按时间排序':'',
         info.missing?'有 '+info.missing+' 处缺数':'',units.join('、')].filter(Boolean).join(' · '))
       preview()
@@ -81,7 +82,14 @@ function editStatistics(){
       setText(result.text,result)
     }catch(e){if(stamp===version)note(e.message,true)}
   }
-  $('statsFile').onclick=()=>chooseFile('.csv,.tsv,.txt,.xlsx',f=>open(f))
+  $('statsFile').onclick=()=>chooseFile('.csv,.tsv,.txt,.xlsx,.xls,.html,.htm',f=>open(f))
+  input.onpaste=e=>{
+    if(input.selectionEnd-input.selectionStart!==input.value.length)return
+    const html=e.clipboardData?.getData('text/html')
+    if(!html||!/<table\b/i.test(html))return
+    e.preventDefault()
+    open(new File([html],'粘贴的表格.html',{type:'text/html'}))
+  }
   sheet.onchange=()=>open(file,sheet.value)
   $('statsExample').onclick=()=>{
     file=null

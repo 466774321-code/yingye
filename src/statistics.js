@@ -39,19 +39,48 @@ const statistics=(()=>{
     const score=d=>head.split('\n',24).reduce((n,r)=>n+Number(r.includes(d)),0)
     return [',',';','，'].sort((a,b)=>score(b)-score(a))[0]
   }
+  const realGrowth=/[（(]?\s*括号内为实际(?:增速|增长率|增长速度)\s*[）)]?$/
+  // The outside and parenthesized values have different meanings. Only
+  // expand them when the publisher explicitly identifies the second number.
+  function growthColumns(raw,notes){
+    if(!realGrowth.test(raw.name)||!/[％%]/.test(raw.name))return [raw]
+    const nominal=[],actual=[]
+    for(const cell of raw.values){
+      const pair=cell.match(/^([^（(]+)[（(]([^（）()]+)[）)]$/)
+      nominal.push(pair?pair[1].trim():cell)
+      actual.push(pair?pair[2].trim():'')
+    }
+    notes.push('原表口径　'+raw.name)
+    const cols=[{name:'名义增速',unit:'%',values:nominal}]
+    if(actual.some(v=>!missingNumber(v)))cols.push({name:'实际增速',unit:'%',values:actual})
+    return cols
+  }
   function matrix(input){
     if(typeof input==='string'){
       if(input.length>4*1024*1024)throw Error('请截取 4 MiB 以内的统计表。')
       input=delimitedRows(input,inferDelimiter(input),true)
     }
     if(!Array.isArray(input)||input.some(row=>!Array.isArray(row)))throw Error('请粘贴表格，或传入二维数组。')
-    const rows=[],notes=[]
+    const rows=[],notes=[],divisions=[]
     let title='',unit='',source=''
     for(const values of input){
       const row=values.map(v=>String(v??'').trim())
       const filled=row.filter(Boolean)
       if(!filled.length)continue
       const single=filled.join('，').replace(/^([^，]+[:：])，/,'$1')
+      if(rows.length&&filled.length===1&&/^按.+分[：:]$/.test(single)){
+        divisions.push({start:rows.length-1,name:single.slice(0,-1)})
+        continue
+      }
+      if(rows.length===1&&filled.length===1&&realGrowth.test(single)){
+        const i=rows[0].findLastIndex(Boolean)
+        rows[0][i]+=' '+single
+        continue
+      }
+      if(rows.length>1&&filled.length===1&&/^[①-⑳]/.test(single)){
+        notes.push(single)
+        continue
+      }
       const meta=single.match(/^(数据来源|资料来源|来源|单位|注释|备注|说明|注|表名|标题|时间范围|时间跨度|数据库|链接)\s*[:：]\s*(.*)$/)
       if(meta){
         const [,name,value]=meta
@@ -74,7 +103,7 @@ const statistics=(()=>{
       if(row.length<n)throw Error('表格第 '+(i+1)+' 行比表头少列，缺数可填 —。')
       row.length=n
     }
-    return {rows,title,unit,source,notes}
+    return {rows,title,unit,source,notes,divisions}
   }
   function readSeries(raw,fallbackUnit,labels){
     const {name,unit}=seriesLabel(raw.name)
@@ -105,7 +134,7 @@ const statistics=(()=>{
     return {name,unit:u,percent,values,decimals:Math.min(6,decimals)}
   }
   function parse(input,options={}){
-    const {rows,title,unit,source,notes}=matrix(input)
+    const {rows,title,unit,source,notes,divisions}=matrix(input)
     const [head,...body]=rows
     const unitCol=['单位','计量单位'].includes(head[1])
     const offset=unitCol?2:1
@@ -120,22 +149,39 @@ const statistics=(()=>{
     if(unitCol&&!byRow)throw Error('第二列为单位时请选择“每行一个指标”。')
     const labels=byRow?header:first
     if(labels.some(v=>!v))throw Error('存在空白的时间或类别，请补齐后导入。')
-    const series=byRow?body.map(r=>({name:r[0],unit:unitCol?r[1]:'',values:r.slice(offset)})):
+    const raw=byRow?body.map(r=>({name:r[0],unit:unitCol?r[1]:'',values:r.slice(offset)})):
       header.map((name,i)=>({name,values:body.map(row=>row[i+offset])}))
+    const series=raw.flatMap(s=>growthColumns(s,notes))
     if(series.length>60)throw Error('一次最多读入 60 个指标，请检查表格方向或缩小范围。')
     const parsed=series.map(s=>readSeries(s,options.unit||unit,labels))
     const keys=parsed.map(s=>s.name+'\n'+s.unit)
     if(new Set(keys).size!==keys.length)throw Error('存在同名同单位指标，请将地区或统计口径补入名称。')
     const dates=labels.map(period)
     const time=dates[0]?.kind&&dates.every(v=>v?.kind===dates[0].kind)?dates[0].kind:''
-    const names=time?dates.map(v=>v.key):labels
+    // Published tables often repeat "城镇居民" under multiple numbered
+    // indicators. Keep each section separate rather than renaming categories.
+    const sections=[]
+    const marker=/^[（(][一二三四五六七八九十百]+[）)]\s*(.+)/
+    if(!byRow&&!time&&marker.test(first[0])&&first.filter(s=>marker.test(s)).length>1){
+      labels.forEach((label,i)=>{
+        const match=label.match(marker)
+        if(match){
+          sections.push({name:match[1],start:i,count:0})
+          labels[i]=match[1].match(/^(?:全国|城镇|农村)居民/)?.[0]||match[1]
+        }
+        sections.at(-1).count++
+      })
+    }
+    const names=sections.length?sections.flatMap(({name,start,count})=>labels.slice(start,start+count).map(s=>name+'\n'+s)):
+      time?dates.map(v=>v.key):labels
     if(new Set(names).size!==labels.length)throw Error('时间或类别存在重复，请保留唯一名称。')
     const order=labels.map((_,i)=>i)
     if(time&&options.order!=='source')order.sort((a,b)=>dates[a].key-dates[b].key)
     const missing=parsed.reduce((n,s)=>n+s.values.filter(v=>v===null).length,0)
     if(!['auto','source',undefined].includes(options.order))throw Error('时间顺序应为 auto 或 source。')
     return {title:options.title?.trim()||title||'统计数据',source:options.source?.trim()||source,
-      notes,time,orientation,sorted:order.some((v,i)=>v!==i),missing,labels:order.map(i=>labels[i]),
+      notes,time,orientation,sections,divisions:byRow||time?[]:divisions,category:byRow?'类别':head[0]||'类别',
+      sorted:order.some((v,i)=>v!==i),missing,labels:order.map(i=>labels[i]),
       series:parsed.map(s=>({...s,values:order.map(i=>s.values[i])}))}
   }
   return {parse,example}

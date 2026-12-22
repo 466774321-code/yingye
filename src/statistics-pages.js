@@ -27,6 +27,18 @@ function statisticsPages(info,{output='both',chartType='auto'}={}){
     return parts
   }
   const indices=labels.map((_,i)=>i)
+  const sections=info.sections.length?info.sections.map(s=>({name:s.name,ids:indices.slice(s.start,s.start+s.count)})):
+    [{name:'',ids:indices}]
+  // Do not put geographic breakdowns and income sources in the same
+  // comparison. A leading total stays with the first breakdown.
+  const comparisons=sections.flatMap(section=>{
+    const first=section.ids[0],end=section.ids.at(-1)+1
+    const divs=info.divisions.filter(d=>d.start>=first&&d.start<end)
+    if(!divs.length)return [section]
+    if(divs[0].start>first+1)divs.unshift({start:first})
+    return divs.map((d,i)=>({name:section.name,division:d.name,
+      ids:indices.slice(i===0?first:d.start,divs[i+1]?.start??end)})).filter(s=>s.ids.length)
+  })
   function box(id,x,y,w,h,color){return {id,type:'rect',x,y,w,h,color}}
   function text(id,value,x,y,w,h,size,color=ink,bold=false,align='left'){
     useFont(ctx,{font,size,bold})
@@ -66,16 +78,17 @@ function statisticsPages(info,{output='both',chartType='auto'}={}){
   const span=ids=>ids.length>1?labels[ids[0]]+' — '+labels[ids.at(-1)]:labels[ids[0]]
   const hasGap=(items,ids)=>items.some(s=>ids.some(i=>s.values[i]===null))
   const gapNote='— 表示缺失值，图中留空'
-  if(output!=='table')for(const [unit,group] of groups){
-    for(const items of slice(group,3)){
+  if(output!=='table')for(const section of comparisons)for(const [unit,group] of groups){
+    const valid=group.filter(s=>section.ids.some(i=>s.values[i]!==null))
+    for(const items of slice(valid.length?valid:group,3)){
       const type=chartType==='auto'?(time&&labels.length>1?'line':'horizontal'):chartType
-      const count=type==='horizontal'?10:time==='月'?9:12
-      for(const ids of slice(indices,count)){
+      const count=type==='horizontal'?Math.min(10,Math.floor(12/items.length)):time==='月'||time==='日'?9:12
+      for(const ids of slice(section.ids,count)){
         const last=ids.at(-1),hasData=items.some(s=>ids.some(i=>s.values[i]!==null))
         const side=!!time&&hasData
         const names=items.map(s=>s.name)
-        const heading=names.join(items.length===2?'与':'、')
-        const sub=[time?span(ids):'共 '+ids.length+' 个类别',unit?'单位　'+unit:'',hasGap(items,ids)?gapNote:''].filter(Boolean).join('      ·      ')
+        const heading=[section.name,names.join(items.length===2?'与':'、')].filter(Boolean).join(' · ')
+        const sub=[section.division,time?span(ids):'共 '+ids.length+' 个类别',unit?'单位　'+unit:'',hasGap(items,ids)?gapNote:''].filter(Boolean).join(' · ')
         const layers=[]
         if(side){
           layers.push(text('as-of',labels[last],65,232,285,36,22,mute,true),box('divider',381,239,1,359,line))
@@ -92,19 +105,21 @@ function statisticsPages(info,{output='both',chartType='auto'}={}){
             x:side?416:64,y:232,w:side?800:1152,h:368,axis:true,gridColor:line,ink,palette:colors,
             legend:!side&&items.length>1,labels:!side&&ids.length*items.length<=14,
             series:names,data:ids.map(i=>[labels[i],...items.map(s=>s.values[i])]),
-            percent:unit==='%',decimals:Math.max(...items.map(s=>s.decimals)),size:ids.length>8?16:19})
+            percent:unit==='%',decimals:Math.max(...items.map(s=>s.decimals)),
+            size:type==='horizontal'?Math.min(19,Math.floor(182/(ids.length*items.length))):ids.length>8?16:19})
         }else layers.push(text('missing','此区间没有可用数据',64,300,1152,180,32,mute,false,'center'))
         page(heading,sub,layers,items.map(s=>s.name+'　'+ids.map(i=>labels[i]+' '+format(s,i)).join('，')).join('\n'))
       }
     }
   }
-  if(output!=='chart')for(const items of slice(series,8)){
-    for(const ids of slice(indices,6)){
-      const rows=[['指标',...ids.map(i=>labels[i])],...items.map(s=>[
-        s.name+(s.unit?'（'+s.unit+'）':''),...ids.map(i=>format(s,i))
-      ])]
+  if(output!=='chart')for(const section of sections)for(const items of slice(series,time?8:4)){
+    for(const ids of slice(section.ids,time?6:8)){
+      const label=s=>s.name+(s.unit?'（'+s.unit+'）':'')
+      const rows=time?[['指标',...ids.map(i=>labels[i])],...items.map(s=>[label(s),...ids.map(i=>format(s,i))])]:
+        [[info.category,...items.map(label)],...ids.map(i=>[labels[i],...items.map(s=>format(s,i))])]
       const widths=[Math.min(436,Math.max(318,Math.max(...rows.map(r=>r[0].length))*23+46))]
-      widths.push(...ids.map(()=>(1152-widths[0])/ids.length))
+      const columns=rows[0].length-1
+      widths.push(...Array(columns).fill((1152-widths[0])/columns))
       let size=22
       for(const [i,row] of rows.entries()){
         useFont(ctx,{font,size:22,bold:i===0})
@@ -112,8 +127,8 @@ function statisticsPages(info,{output='both',chartType='auto'}={}){
       }
       const sub=[time?span(ids):'分类数据',items.length+' 项指标',hasGap(items,ids)?'— 表示缺失值':''].filter(Boolean).join('      ·      ')
       const h=Math.min(372,rows.length*72)
-      page('数据明细',sub,[{type:'table',id:'table',name:'数据明细',x:64,y:238,w:1152,h,
-        size:Math.max(12,size),rows,colWidths:widths,colAlign:['left',...ids.map(()=>'right')],padding:14,
+      page([section.name,'数据明细'].filter(Boolean).join(' · '),sub,[{type:'table',id:'table',name:'数据明细',x:64,y:238,w:1152,h,
+        size:Math.max(12,size),rows,colWidths:widths,colAlign:['left',...Array(columns).fill('right')],padding:14,
         accent:ink,color:ink,stripe:'#E8F0EE',paper,headerColor:'#FFFFFF'}],rows.map(r=>r.join('　')).join('\n'))
     }
   }

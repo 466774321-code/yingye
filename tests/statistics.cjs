@@ -112,6 +112,57 @@ async function workbook(page){
   await exportPptx(page,out('gaps.pptx'),'sparseReport')
   console.log('✓ PPTX 图表缓存断线、工作簿保留空单元格和数字 0，回读后百分数仍正确')
 }
+async function publication(page){
+  // Synthetic numbers, using the layout of a statistical bulletin. The
+  // same table can appear twice in desktop and mobile views of a report.
+  const head='<tr><th>指标</th><th>绝对量（元）</th><th>同比增长（%）<br>（括号内为实际增速）</th></tr>'
+  const row=(a,b='',c='')=>'<tr><td>'+a+'</td><td>'+b+'</td><td>'+c+'</td></tr>'
+  const table='<table>'+head+row('（一）全国居民人均收入','200','6.4（4.2）')+
+    row('按常住地分：')+row('城镇居民','250','5.0 (4.0)')+row('农村居民','150','7.2（6.0）')+
+    row('按收入来源分：')+row('工资收入','90','5.5')+row('其他','110','—')+
+    row('（二）全国居民人均支出','120','5.2（3.4）')+row('按常住地分：')+row('城镇居民','160','3.0（2.0）')+
+    row('农村居民','80','6.0（4.0）')+'<tr><td colspan="3">注：测试表</td></tr></table>'
+  const html='<!doctype html><script>throw Error("不执行")</script><img src="https://example.org/no.png">'+
+    '<p>表1　居民收支</p><div>'+table+'</div>'+table+'<table><caption>地区</caption><tr><td>地区</td><td>总额</td></tr><tr><td>甲</td><td>5</td></tr></table>'
+  const result=await page.evaluate(async html=>{
+    const file=new File([html],'报表.xls')
+    const {text,sheets}=await Yingye.readSpreadsheet(file)
+    const info=Yingye.parseStatistics(text)
+    const p=Yingye.statisticsProject(text)
+    const {project:q,warnings}=await Yingye.importPptx(await Yingye.exportPptx(p))
+    const report=await Yingye.review(p)
+    const charts=q.slides.flatMap(s=>s.layers.filter(l=>l.type==='chart'))
+    const other=await Yingye.readSpreadsheet(file,{sheet:2})
+    return {info,sheets,warnings,other:other.text,issues:report.pages.flatMap(s=>s.problems),
+      chart:charts[1].data,source:charts[3].series,groups:charts[0].data.map(r=>r[0]),
+      combined:charts.find(c=>c.data.some(d=>d[0]==='工资收入'))?.data.map(d=>d[0])}
+  },html)
+  assert.equal(result.sheets.length,2)
+  assert.equal(result.info.sections.length,2)
+  assert.equal(result.info.title,'表1 居民收支')
+  assert.equal(result.info.notes[0],'注：测试表')
+  assert.deepEqual(result.info.series.map(s=>s.name),['绝对量','名义增速','实际增速'])
+  assert.deepEqual(result.info.series[2].values,[.042,.04,.06,null,null,.034,.02,.04])
+  assert.deepEqual(result.groups,['全国居民','城镇居民','农村居民'])
+  assert.deepEqual(result.chart[0],['全国居民',.064,.042])
+  assert.deepEqual(result.combined,['工资收入','其他'])
+  assert.deepEqual(result.source,['名义增速'])
+  assert.deepEqual([...result.warnings,...result.issues],[])
+  assert.match(result.other,/甲\t5/)
+  console.log('✓ 网页表格去重，按发布表头拆分名义和实际增速，跨分组同名类别分别成图')
+  await page.click('#file');await page.click('#openStatistics')
+  await page.locator('#statsInput').evaluate((el,html)=>{
+    const data=new DataTransfer()
+    data.setData('text/html',html)
+    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true}))
+  },html)
+  await page.locator('#statsStatus').filter({hasText:'2 个分组'}).waitFor()
+  assert.equal(await page.locator('#statsSheet option').count(),2)
+  await page.selectOption('#statsSheet',result.sheets[1])
+  await page.locator('#statsStatus').filter({hasText:'1 个类别'}).waitFor()
+  await page.click('#statsClose')
+  console.log('✓ 从浏览器粘贴多张表可选表，导入过程不执行网页脚本也不加载外链')
+}
 async function editor(page){
   const open=async()=>{await page.click('#file');await page.click('#openStatistics')}
   await page.click('#file');await page.click('#newDeck')
@@ -174,6 +225,7 @@ async function main(){
     page.setDefaultTimeout(6500)
     await parser(page)
     await workbook(page)
+    await publication(page)
     await editor(page)
   })
   fs.writeFileSync(out('regions.csv'),Buffer.from('b5d8c7f82ccafdc1bf0abdadcbd52c31300ad5e3bdad2c3230','hex'))
