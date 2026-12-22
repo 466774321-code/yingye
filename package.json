@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs",
+    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs && node tests/statistics.cjs",
     "export": "node scripts/export.cjs",
     "demo:pendulum": "npm run build && node scripts/pendulum.cjs",
     "demo:multi-web": "npm run build && node scripts/multi-web.cjs",

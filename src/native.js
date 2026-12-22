@@ -283,7 +283,10 @@ function nativeUnits(layers,k=1){
 }
 function insertChart(deck,slide,l,id){
   const horizontal=l.chartType==='horizontal',type=horizontal?'bar':l.chartType||'bar'
-  const series=chartSeries(l).map((name,i)=>({name,labels:l.data.map(d=>d[0]),values:l.data.map(d=>d[i+1])}))
+  // PptxGenJS 4 writes value || '' to ordinary chart worksheets. Use the
+  // truthy spelling for zero so the resulting numeric cell contains <v>0</v>.
+  const series=chartSeries(l).map((name,i)=>({name,labels:l.data.map(d=>d[0]),
+    values:l.data.map(d=>d[i+1]===0?'0':d[i+1])}))
   const pie=type==='pie',scatter=type==='scatter',legend=showLegend(l),labels=showValues(l),axis=showAxis(l)
   const colors=Array.from({length:pie?l.data.length:series.length},(_,i)=>palette(l,i).slice(1))
   if(scatter){
@@ -302,7 +305,7 @@ function insertChart(deck,slide,l,id){
   slide.addChart(deck.ChartType[type],series,{
     objectName:'yy-chart-'+id,x:l.x/96,y:l.y/96,w:l.w/96,h:l.h/96,
     barDir:horizontal?'bar':'col',barGrouping:'clustered',catAxisOrientation:horizontal?'maxMin':'minMax',
-    gapSizePct:55,showLegend:legend,legendPos:l.legendPosition==='top'?'t':'b',
+    gapSizePct:55,displayBlanksAs:'gap',showLegend:legend,legendPos:l.legendPosition==='top'?'t':'b',
     legendFontFace:family,legendFontSize:size,legendColor:ink,
     chartColors:colors,
     showValue:labels&&!(pie&&l.percent),showPercent:!!(labels&&pie&&l.percent),showLabel:pie&&labels&&!legend,
@@ -319,6 +322,61 @@ function insertChart(deck,slide,l,id){
     lineSize:scatter?0:2.1,lineDataSymbol:'circle',lineDataSymbolSize:scatter?Math.round((l.pointSize??8)*.75):6,lineDataSymbolLineSize:0,
     dataNoEffects:true,lang:'zh-CN'
   })
+}
+// Keep category indices, but omit the corresponding numeric points and
+// leave real blank cells in the workbook. Excel can refill a gap later.
+async function finishChartData(zip,chartFile,l){
+  const percentage=l.percent&&l.chartType!=='pie'
+  const doc=xmlDoc(await zip.file(chartFile).async('string'))
+  for(const series of doc.getElementsByTagNameNS('*','ser')){
+    const cache=desc(child(series,l.chartType==='scatter'?'yVal':'val'),'numCache')
+    if(!cache)continue
+    for(const pt of childrenNamed(cache,'pt'))if(!child(pt,'v')?.textContent.trim())pt.remove()
+    const fmt=child(cache,'formatCode')
+    if(percentage&&fmt)fmt.textContent=valueFormat(l)
+  }
+  zip.file(chartFile,xmlSerializer.serializeToString(doc))
+  const path=chartFile.replace(/([^/]+)$/,'_rels/$1.rels')
+  const rels=xmlDoc(await zip.file(path).async('string'))
+  const book=childrenNamed(rels.documentElement,'Relationship').find(r=>attr(r,'Type').endsWith('/package'))
+  const target=partName(chartFile,attr(book,'Target'))
+  const xlsx=await JSZip.loadAsync(await zip.file(target).async('uint8array'))
+  const sheet='xl/worksheets/sheet1.xml'
+  const table=xmlDoc(await xlsx.file(sheet).async('string'))
+  let formatIndex
+  if(percentage){
+    // Chart labels and the workbook should agree when the user opens
+    // "Edit Data". The generated workbook starts without any cell formats.
+    const styles=xmlDoc(await xlsx.file('xl/styles.xml').async('string'))
+    const root=styles.documentElement,formats=child(root,'numFmts')
+    const create=tag=>styles.createElementNS(root.namespaceURI,tag)
+    const fmt=create('numFmt')
+    fmt.setAttribute('numFmtId','164')
+    fmt.setAttribute('formatCode',valueFormat(l))
+    formats.append(fmt)
+    formats.setAttribute('count',formats.childElementCount)
+    let xfs=child(root,'cellXfs')
+    if(!xfs){
+      xfs=create('cellXfs')
+      root.insertBefore(xfs,child(root,'dxfs')||null)
+      xfs.append(create('xf'))
+    }
+    formatIndex=xfs.childElementCount
+    const xf=create('xf')
+    xf.setAttribute('numFmtId','164')
+    xf.setAttribute('applyNumberFormat','1')
+    xfs.append(xf)
+    xfs.setAttribute('count',xfs.childElementCount)
+    xlsx.file('xl/styles.xml',xmlSerializer.serializeToString(styles))
+  }
+  for(const cell of table.getElementsByTagNameNS('*','c')){
+    const value=child(cell,'v')
+    if(value&&!value.textContent.trim())value.remove()
+    const address=attr(cell,'r')
+    if(percentage&&!/^A\d+$/.test(address)&&!/[A-Z]1$/.test(address))cell.setAttribute('s',formatIndex)
+  }
+  xlsx.file(sheet,xmlSerializer.serializeToString(table))
+  zip.file(target,await xlsx.generateAsync({type:'uint8array',compression:'DEFLATE'}))
 }
 // PptxGenJS shares category-axis defaults with scatter X axes. Numeric
 // axes cannot take category-only fields. Style each series independently
@@ -380,13 +438,17 @@ async function finishNative(blob,p,pages,office){
       const nv=frame.getElementsByTagNameNS(mainP,'cNvPr')[0]
       charts.set(nv.getAttribute('name'),frame)
     }
-    const scatterCharts=[]
-    walk(layers,l=>{if(l.type==='chart'&&l.chartType==='scatter')scatterCharts.push(l)})
-    if(scatterCharts.length){
+    const adjustCharts=[]
+    walk(layers,l=>{
+      if(l.type==='chart'&&(l.chartType==='scatter'||l.percent&&l.chartType!=='pie'||l.data.some(r=>r.includes(null))))adjustCharts.push(l)
+    })
+    if(adjustCharts.length){
       const paths=new Map(childrenNamed(xmlDoc(rels).documentElement,'Relationship').map(r=>[attr(r,'Id'),partName(path,attr(r,'Target'))]))
-      for(const l of scatterCharts){
+      for(const l of adjustCharts){
         const frame=charts.get('yy-chart-'+ids.get(l.id))
-        await finishScatter(zip,paths.get(relId(desc(frame,'chart'))),l)
+        const file=paths.get(relId(desc(frame,'chart')))
+        if(l.chartType==='scatter')await finishScatter(zip,file,l)
+        if(l.percent&&l.chartType!=='pie'||l.data.some(r=>r.includes(null)))await finishChartData(zip,file,l)
       }
     }
     function write(l,opacity){

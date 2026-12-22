@@ -55,6 +55,28 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 
 从「文件 → 追加 JSON、HTML 或 PPTX」插入另一份工程。追加时会重映射冲突页 ID、内部链接和同名素材，按原工程解析样式、组件与母版。遇到内容不同的同名字体文件会提示先统一字体。建议保存原始工程，方便回到独立母版和组件定义。
 
+### 统计表生成汇报
+
+选择「文件 → 导入统计表 · 生成汇报」或「更多插入工具 → 统计表生成汇报」。点击「国家统计局示例」查看[三页成稿](../examples/Statistics.pptx)的输入和预览。示例整理自国家统计局各年《居民收入和消费支出情况》，可分别核对 [2021 年](https://www.stats.gov.cn/sj/zxfb/202302/t20230203_1901342.html)、[2022 年](https://www.stats.gov.cn/sj/zxfb/202302/t20230203_1901715.html)、[2023 年](https://www.stats.gov.cn/sj/zxfb/202401/t20240116_1946622.html)、[2024 年](https://www.stats.gov.cn/zwfwck/sjfb/202501/t20250117_1958325.html)和 [2025 年](https://www.stats.gov.cn/sj/zxfb/202601/t20260119_1962321.html)原文。金额以元计，名义增速采用当年公布值。
+
+可以从国家数据网站或 Excel 复制一块含表头的矩形区域，也可打开下载的 CSV、TSV 或 XLSX。下面是可粘贴的演示数据。
+
+~~~csv
+车间月报
+指标,单位,2025年3月,2025年2月,2025年1月
+产量,件,"1,304",—,920
+同比增速,%,5.2,0,-1.6
+数据来源：示例车间
+注：为演示格式而构造的数据
+~~~
+
+1. **确认指标方向。** 第一行是时间、第一列是指标时，选「每行一个指标」。第二列可写「单位」。时间或地区在第一列时，选「每列一个指标」，例如 `年份,产量（吨）,同比增速（%）`。可选「保留原顺序」。
+2. **核对单位与缺数。** 指标名可带括号单位。百分数以小数写入工作簿，单位为 % 时填 5、5% 或 5％ 结果相同。CSV 中带千分位逗号的数字请加双引号。空单元格、—、… 或 N/A 表示缺数，明细表显示 —，折线在缺数处断开。0 会保留。混用单位、重复标签或无法识别的数值会提示错误。
+3. **选择页和图表。** 默认时间序列用折线图，分类数据用横向条形图，可改为柱状图。每张图最多并列三个同单位指标。较长序列按页拆分。切换预览可单独插入一个图表或表格，也可一次追加整套或替换原稿。可用撤销恢复。
+4. **复核和更新。** 汇报标题与数据来源可手填。表格中的「数据来源」进入页脚，「注」进入演讲者备注。标签、重点数字和明细表是独立对象。直接在 PowerPoint 中改图表工作簿时，这些对象不会跟随更新。要同步整稿，请修改原表后重新生成。
+
+导入过程在本地进行，内置样例为固定数据。支持 UTF-8、带字节序标记的 UTF-16 和常见 GB18030 文本。XLSX 可选可见工作表，仅读取保存的单元格值，不执行公式、宏或外部链接。请将旧版 XLS 转存为 XLSX 或 CSV。多层表头、合并单元格、在同一格并列名义和实际增速的内容需先整理为单行表头和独立数值列。每次最多 60 个指标、1000 个类别、100 页。
+
 ### 原生数据对象
 
 图表和表格接受电子表格粘贴以及 CSV、TSV 文件。支持带双引号的逗号、单元格换行、负数、科学计数和百分数。不能解析的数值会提示错误并保留上一次有效数据。表格可选三线表、列对齐、边距和列宽比例。
@@ -239,6 +261,10 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | textStacks(p, index)、replaceStack(p, index, id, text) | 检测整组叠字，或生成局部修改过的新工程 |
 | frameCrop、panorama、poseModel、waveform | 计算取景、生成系列页、重绘三维姿态、从音频提取矢量波形 |
 | parseData(text, {chart:true}) | 解析图表数据。省略第二个参数可解析表格 |
+| parseData(text, {chart:true, gaps:true}) | 空白和缺数标记转为 null，适用于柱状、横向条形和折线图。默认严格校验 |
+| readSpreadsheet(file, {sheet}) | 异步读取本地文件，返回 text、sheets 和当前 sheet。默认选择第一个可见工作表 |
+| parseStatistics(text, options) | 读取文本或二维数组，返回标题、来源、备注、排序后的 labels、series 和缺失值数量 missing。orientation 可选 auto、rows 或 columns，order 可选 auto 或 source |
+| statisticsProject(text, options) | 生成可直接预览和导出的工程。除解析选项外，可指定 title、source、chartType（auto、line、bar、horizontal）、output（both、chart、table） |
 | fontReport(p) | 列出字体、页码、本机探测情况、回退候选和嵌入选择 |
 | motionPlan、createTimeline、renderFrame | 动画顺序、可定位时间轴和指定时刻的静帧 |
 | exportMovie、exportPdf、exportViewer | WebM、PDF 和单文件静态阅览版，均异步返回 Blob |
@@ -310,10 +336,14 @@ npm run export -- 工程.json 成品.pptx --png --pdf --viewer
 npm run export -- 交互工程.json 兼容版.pptx --interactive --office
 npm run export -- ./site 课堂.pptx --web --live --office --interactive
 npm run export -- 课件.zip 电路.pptx --web --entry=experiments/circuit.html --live
+npm run export -- 统计表.csv 统计汇报.pptx --stats --orientation=rows --chart=line
+npm run export -- 统计表.xlsx 明细.pptx --stats --sheet=年度数据 --output=table
 npm run film -- 工程.json 演示.mp4 1920 30 --media=all --hold=2000 --click-delay=600
 node build.cjs --project 工程.json 独立演示.html
 npm run release
 ~~~
+
+加 `--stats` 时，输入为统计表。可加 `--sheet=表名`、`--orientation=columns`、`--order=source`、`--title=标题`、`--source=来源`、`--chart=bar` 和 `--output=chart`。各参数取值与浏览器接口一致。
 
 加 `--web` 时，输入为本地网页文件夹、ZIP 或单个 HTML。可用 `--entry=相对路径` 选定入口。加 `--live` 时主输出文件为交互 PPTX，播放需要已配置的播放器。
 
@@ -323,6 +353,7 @@ npm test 会在 .build/test 生成实际演示、截图和独立工程测试样�
 
 ~~~sh
 dotnet run --project tests/openxml -- .build/test/*.pptx
+dotnet run --project tests/openxml -- --workbooks .build/test/statistics/*.pptx
 ~~~
 
 ## 源码导航
@@ -333,6 +364,7 @@ dotnet run --project tests/openxml -- .build/test/*.pptx
 | PowerPoint 导入与导出 | [import.js](../src/import.js)、[native.js](../src/native.js)、[motion.js](../src/motion.js)、[fonts.js](../src/fonts.js) |
 | 交互网页 | [网页打包](../src/web-package.js)、[web-editor.js](../src/web-editor.js)、[web-runtime.js](../src/web-runtime.js)、[office.js](../src/office.js)、[启动器](../scripts/office-launch.cmd)、[多网页测试](../tests/webview.cjs)、[导入测试](../tests/web-package.cjs) |
 | 文字、公式、表格与图表 | [art-text.js](../src/art-text.js)、[math.js](../src/math.js)、[data.js](../src/data.js) |
+| 统计汇报 | [工作表读取](../src/spreadsheet.js)、[数据识别](../src/statistics.js)、[页面生成](../src/statistics-pages.js)、[交互界面](../src/statistics-editor.js)、[测试](../tests/statistics.cjs) |
 | 图片与模型 | [picture.js](../src/picture.js)、[poses.js](../src/poses.js)、[model-view.js](../src/model-view.js) |
 | 编辑器 | [studio.html](../src/studio.html)、[studio.js](../src/studio.js)、[editor.js](../src/editor.js)、[controls.js](../src/controls.js) |
 | 时间轴、媒体与放映 | [timeline.js](../src/timeline.js)、[media.js](../src/media.js)、[play.js](../src/play.js) |

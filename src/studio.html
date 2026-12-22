@@ -15,6 +15,7 @@
     <div class="menu" id="files" hidden>
       <button id="newDeck" data-icon="plus">新建演示</button><button id="openFile" data-icon="folder">打开 JSON 或 PPTX</button>
       <button id="appendFile" data-icon="plus">追加 JSON、HTML 或 PPTX</button>
+      <button id="openStatistics" data-icon="chart">导入统计表 · 生成汇报</button>
       <button id="save" data-icon="save">保存工程 JSON</button>
       <button id="saveViewer" data-icon="play">导出离线阅览 HTML</button>
       <button id="saveInteractive" data-icon="code">导出交互 HTML</button>
@@ -65,6 +66,7 @@
       <button id="addChart" data-icon="chart">图表</button><button id="addTable" data-icon="table">表格</button>
       <div class="popup"><button data-icon="more" data-menu="more" aria-label="更多插入工具"></button>
         <div class="menu right" id="more" hidden>
+          <button id="addStatistics" data-icon="chart">统计表生成汇报</button>
           <button id="formula" data-icon="math">公式</button>
           <button id="glb" data-icon="cube">导入 GLB 模型</button>
           <button id="modelDemo" data-icon="cube">耳机模型示例</button>
@@ -112,6 +114,45 @@
   <textarea id="json" spellcheck="false" aria-label="HTML 或工程 JSON"></textarea>
   <div id="err" role="alert"></div>
   <div class="row dialogFoot"><button id="open" class="ghost">载入文件</button><button id="feedback">导出反馈包</button><span class="grow"></span><button id="patch" class="accent">局部修改</button><button id="append" class="ghost">追加页面</button><button id="apply" class="primary">替换整套演示</button></div>
+</dialog>
+<dialog id="statistics" aria-labelledby="statsHeading">
+  <div class="dialogTitle"><h2 id="statsHeading">统计表生成汇报</h2><button id="statsClose" aria-label="关闭统计表" data-icon="close"></button></div>
+  <div class="statsPanes">
+    <div>
+      <div class="row statsToolbar">
+        <button id="statsFile" class="ghost" data-icon="folder">打开 Excel 或 CSV</button>
+        <button id="statsExample" class="accent">国家统计局示例</button>
+        <select id="statsSheet" aria-label="工作表" hidden></select>
+      </div>
+      <label for="statsInput">粘贴含表头的统计表</label>
+      <textarea id="statsInput" class="code" rows="7" spellcheck="false" placeholder="指标&#9;单位&#9;2025年&#9;2024年&#10;产量&#9;万吨&#9;129&#9;116&#10;同比增速&#9;%&#9;11.2&#9;—"></textarea>
+      <div class="statsFields">
+        <label>指标位置<select id="statsOrientation"><option value="auto">自动识别</option><option value="rows">每行一个指标</option><option value="columns">每列一个指标</option></select></label>
+        <label>时间顺序<select id="statsOrder"><option value="auto">从早到晚</option><option value="source">保留原顺序</option></select></label>
+        <label>汇报内容<select id="statsOutput"><option value="both">图表和明细表</option><option value="chart">只生成图表</option><option value="table">只生成明细表</option></select></label>
+        <label>制图方式<select id="statsChart"><option value="auto">自动选择</option><option value="line">折线图</option><option value="bar">柱状图</option><option value="horizontal">横向条形图</option></select></label>
+      </div>
+      <label>汇报标题<input id="statsTitle" placeholder="从表格读取" maxlength="120"></label>
+      <label>数据来源<input id="statsSource" placeholder="可填写发布机构、资料名称或 HTTPS 链接" maxlength="360"></label>
+    </div>
+    <div>
+      <div class="row statsToolbar">
+        <b>页面预览</b><span class="grow"></span>
+        <button id="statsPrev" class="ghost">上一页</button><span id="statsPage"></span><button id="statsNext" class="ghost">下一页</button>
+      </div>
+      <div id="statsFrame">
+        <img id="statsPreview" alt="汇报页预览" hidden>
+        <p id="statsTip">打开 XLSX、CSV、TSV 或粘贴数据。<br>也可以先试用国家统计局的居民收支数据。</p>
+      </div>
+      <p id="statsStatus" role="status"></p>
+      <p class="statsHelp">单位写在指标名后的括号或第二列。单位为 % 时，5 和 5% 都表示 5%。空格、空单元格和 — 保留为空缺。不同单位自动分图。</p>
+    </div>
+  </div>
+  <div class="row dialogFoot">
+    <button id="statsSingle" class="ghost">只插入当前图表</button><span class="grow"></span>
+    <button id="statsReplace" class="ghost">替换整套演示</button>
+    <button id="statsAppend" class="primary">追加汇报</button>
+  </div>
 </dialog>
 <dialog id="webOutput">
   <div class="dialogTitle"><h2>导出交互网页</h2><button id="closeWebOutput" aria-label="关闭导出" data-icon="close"></button></div>
@@ -198,6 +239,7 @@
 <script src="svgpath.js"></script>
 <script src="launch.js"></script>
 <script src="scene.js"></script>
+<script src="local-files.js"></script>
 <script src="web-runtime.js"></script>
 <script src="web-package.js"></script>
 <script src="webview.js"></script>
@@ -217,6 +259,9 @@
 <script src="examples.js"></script>
 <script src="studio.js"></script>
 <script src="import.js"></script>
+<script src="spreadsheet.js"></script>
+<script src="statistics.js"></script>
+<script src="statistics-pages.js"></script>
 <script src="media.js"></script>
 <script src="timeline.js"></script>
 <script src="pdf.js"></script>
@@ -226,6 +271,7 @@
 <script src="qa.js"></script>
 <script src="ui.js"></script>
 <script src="editor.js"></script>
+<script src="statistics-editor.js"></script>
 <script src="web-editor.js"></script>
 <script src="controls.js"></script>
 <script src="actions.js"></script>

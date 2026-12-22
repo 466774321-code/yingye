@@ -111,6 +111,21 @@ dialog{width:min(680px,95vw);max-height:95dvh;box-shadow:0 24px 80px #16193230;p
 dialog::backdrop{background:#10152a54;backdrop-filter:blur(3px)}
 .dialogTitle,.prompt{margin-bottom:14px}
 #json{height:40dvh;margin:14px 0 6px}
+#statistics{width:min(1210px,96vw)}
+.statsPanes{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:24px}
+.statsToolbar{min-height:38px;flex-wrap:wrap;margin-bottom:9px}
+#statsSheet{min-width:86px;width:auto;max-width:100%;flex:1}
+#statistics label{display:block;font-weight:500;margin-top:8px}
+#statistics :is(label input,label select,textarea){margin-top:5px;font-weight:400}
+#statsInput{height:clamp(126px,22vh,236px);tab-size:8;white-space:pre}
+.statsFields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+#statsFrame{display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;background:var(--canvas);border:1px solid var(--line);border-radius:8px}
+#statsPreview{display:block;width:100%;height:auto}
+#statsTip{text-align:center;line-height:2;color:var(--mute)}
+#statsStatus{line-height:1.7;overflow-wrap:anywhere}
+#statsStatus.warning{color:#aa3b18}
+.statsHelp{color:var(--mute);line-height:1.75}
+@media(max-width:800px){.statsPanes{grid-template-columns:1fr;gap:16px}}
 #webEditor{width:min(1160px,96vw)}
 #webOutput h3{margin:15px 0 6px;font-size:15px}
 #webOutput label{display:block;margin:10px 0}

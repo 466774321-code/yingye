@@ -312,12 +312,12 @@ function editData(t){
   }else selectControl(ed,'表格样式',t,'tableStyle',{banded:'隔行底色',threeLine:'学术三线表'},'banded',true)
   const dataset=chart&&t.series?[['类别',...t.series],...t.data]:chart?t.data:t.rows
   const input=field(ed,'数据 · 逗号或制表符分隔','textarea',dataText(dataset),null,{rows:5})
-  const status=help(chart?'可从电子表格粘贴。可选首行写系列名，首列写类别。百分数会转换成小数。':'首行为表头。粘贴包含逗号的单元格时请加双引号。')
+  const status=help(chart?'可粘贴电子表格。首列写类别，可选首行写系列名。折线图和条形图可用 — 表示缺数。':'首行为表头。粘贴包含逗号的单元格时请加双引号。')
   if(t.chartType==='scatter')status.textContent='第一列填写 X 坐标，后面每列填写一组 Y 值。首行可写系列名。'
   const normal=status.textContent,key=uid()
   let redraw=false
   function update(value){
-    const parsed=parseData(value,{chart})
+    const parsed=parseData(value,{chart,gaps:chart&&!['scatter','pie'].includes(t.chartType)})
     if(chart){
       const next={...t,series:undefined,...parsed}
       if(t.scatterLines)next.scatterLines=t.scatterLines.filter(i=>i<parsed.data[0].length-1)

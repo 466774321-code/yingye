@@ -207,7 +207,12 @@ function checkText(t){
     (!t.runs||(Array.isArray(t.runs)&&t.runs.every(r=>r&&typeof r.text==='string'&&(!r.font||validFont(r.font))&&(!r.color||isColor(r.color))&&positive(r.size??t.size)&&unit(r.opacity??1)&&Number.isFinite(r.spacing??0))))
 }
 function checkData(l){
-  return Array.isArray(l.data)&&l.data.length>=1&&l.data.length<=1000&&l.data.every(d=>Array.isArray(d)&&d.length===l.data[0].length&&d.length>=2&&(typeof d[0]==='string'||l.chartType==='scatter'&&Number.isFinite(d[0]))&&d.slice(1).every(Number.isFinite))
+  const gaps=['line','bar','horizontal',undefined].includes(l.chartType)
+  return Array.isArray(l.data)&&l.data.length>=1&&l.data.length<=1000&&l.data.every(d=>
+    Array.isArray(d)&&d.length===l.data[0].length&&d.length>=2&&
+    (typeof d[0]==='string'||l.chartType==='scatter'&&Number.isFinite(d[0]))&&
+    d.slice(1).every(n=>Number.isFinite(n)||gaps&&n===null))&&
+    l.data.some(d=>d.slice(1).some(Number.isFinite))
 }
 function checkTable(l){
   return Array.isArray(l.rows)&&l.rows.length>0&&l.rows.every(row=>Array.isArray(row)&&row.length===l.rows[0].length&&row.length&&row.every(v=>typeof v==='string'||Number.isFinite(v)))

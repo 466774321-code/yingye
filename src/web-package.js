@@ -42,19 +42,6 @@ function resolve(from,src){
   }
   return {path:base.join('/'),fragment:ref.match(/#.*$/)?.[0]||''}
 }
-// Limit actual decompressed bytes, including when the ZIP directory has
-// inaccurate size hints. Ignore unreferenced entries entirely.
-function unzip(file,budget){
-  return new Promise((resolve,reject)=>{
-    const stream=file.internalStream('uint8array'),chunks=[]
-    let size=0
-    stream.on('data',chunk=>{
-      size+=chunk.length
-      if(size>budget){stream.pause();reject(tooLarge());return}
-      chunks.push(chunk)
-    }).on('error',reject).on('end',()=>resolve(new Blob(chunks))).resume()
-  })
-}
 async function indexFiles(input){
   const files=new Map()
   function add(name,read){
@@ -70,7 +57,7 @@ async function indexFiles(input){
     try{zip=await JSZip.loadAsync(input)}
     catch{throw Error('无法读取 ZIP，请选择未加密的标准 ZIP 文件。')}
     zip.forEach((name,file)=>{
-      if(!file.dir)add(file.unsafeOriginalName||name,budget=>unzip(file,budget))
+      if(!file.dir)add(file.unsafeOriginalName||name,budget=>readZipBlob(file,budget,tooLarge))
     })
   }else{
     for(const file of input instanceof File?[input]:Array.from(input||[])){

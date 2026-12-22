@@ -232,7 +232,7 @@ async function importPptx(file){
       warnings.add('散点图的多个系列使用不同的横坐标，无法用共享横轴表示')
       return
     }
-    const data=Array.from(cats,([i,c])=>[scatter?Number(c):c,...vals.map(v=>v.get(i)?.trim()?Number(v.get(i)):NaN)])
+    const data=Array.from(cats,([i,c])=>[scatter?Number(c):c,...vals.map(v=>v.get(i)?.trim()?Number(v.get(i)):null)])
     if(!checkData({data,chartType:type})){
       warnings.add('图表缓存缺少数据，已跳过该图表')
       return

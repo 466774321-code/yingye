@@ -1,6 +1,6 @@
 // Shared, local data model for the spreadsheet editor, HTML, Canvas and OOXML.
 // Quoting preserves commas, tabs, double quotes and literal newlines in a cell.
-function delimitedRows(value,delimiter){
+function delimitedRows(value,delimiter,loose=false){
   const src=String(value).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
   if(!delimiter){
     const head=src.split('\n',1)[0].replace(/"(?:[^"]|"")*"/g,'')
@@ -28,32 +28,37 @@ function delimitedRows(value,delimiter){
     else if(closed){if(!/\s/.test(ch))throw Error('引号后请用分隔符或换行')}
     else field+=ch
   }
-  if(!checkTable({rows}))throw Error('请提供非空数据，每行列数须相同')
+  if(!loose&&!checkTable({rows}))throw Error('请提供非空数据，每行列数须相同')
   return rows
 }
 function cellText(v){
-  const s=String(v)
+  const s=v===null?'—':String(v)
   return /["\n\r\t,，;]|^\s|\s$/.test(s)?'"'+s.replaceAll('"','""')+'"':s
 }
 function dataText(rows){return rows.map(r=>r.map(cellText).join(', ')).join('\n')}
+function readNumber(value,asPercent=false){
+  const source=String(value).normalize('NFKC').trim().replace(/^−/,'-').replace(/\s+%$/,'%')
+  if(!/^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?%?$/.test(source))return NaN
+  const number=source.replaceAll(',','')
+  if(!asPercent&&!number.endsWith('%'))return Number(number)
+  const [mantissa,exponent]=number.replace(/%$/,'').split(/[Ee]/)
+  return Number(mantissa+'e'+(Number(exponent||0)-2))
+}
+function missingNumber(v){return /^(?:|[-—–－]+|\.{2,3}|…+|N\/?A|#N\/A|暂无数据)$/i.test(String(v).trim())}
 function parseData(text,options={}){
   const rows=delimitedRows(text,options.delimiter)
   if(!options.chart)return {rows}
-  const read=v=>{
-    const source=v.trim().replace(/^−/,'-').replace(/％$/,'%')
-    if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?%?$/.test(source))return NaN
-    return source.endsWith('%')?Number(source.slice(0,-1))/100:Number(source)
-  }
-  const header=options.header??(rows.length>1&&rows[0].slice(1).every(v=>v&&!Number.isFinite(read(v))))
+  const read=v=>options.gaps&&missingNumber(v)?null:readNumber(v)
+  const header=options.header??(rows.length>1&&rows[0].slice(1).every(v=>v&&Number.isNaN(read(v))))
   const result={}
   if(header)result.series=rows.shift().slice(1)
   result.data=rows.map(([name,...values],i)=>{
     const numbers=values.map(read)
-    if(numbers.some(n=>!Number.isFinite(n)))throw Error('数据行 '+(i+1)+' 有空值或无效数字')
+    if(numbers.some(n=>n!==null&&!Number.isFinite(n)))throw Error('数据行 '+(i+1)+' 有空值或无效数字')
     return [name,...numbers]
   })
   if(!checkData(result))throw Error('请提供标签和至少一列数值')
-  if(rows.every(r=>r.slice(1).every(v=>/[%％]$/.test(v))))result.percent=true
+  if(rows.every(r=>r.slice(1).every(v=>/[%％]$/.test(v)||options.gaps&&missingNumber(v))))result.percent=true
   return result
 }
 function tableGrid(l){
@@ -128,6 +133,7 @@ function valueFormat(l){
   return '0'+(l.decimals?'.'+'0'.repeat(l.decimals):'')+(l.percent?'%':'')
 }
 function chartValue(l,value,axis=false){
+  if(value===null)return ''
   let n=value*(l.percent?100:1)
   if(Math.abs(n)<1e-12)n=0
   if(axis)return String(+n.toPrecision(9))+(l.percent?'%':'')
@@ -137,6 +143,7 @@ function chartValue(l,value,axis=false){
 function chartDomain(l){
   let high=-Infinity,low=Infinity
   for(const r of l.data)for(let i=1;i<r.length;i++){
+    if(r[i]===null)continue
     low=Math.min(low,r[i]);high=Math.max(high,r[i])
   }
   const bottom=l.min??Math.min(0,low),top=l.max??Math.max(0,high)
@@ -298,10 +305,17 @@ function paintChart(c,l,index){
     const color=palette(l,j)
     if(line){
       c.strokeStyle=color;c.lineWidth=2.8;c.lineJoin='round';c.beginPath()
-      data.forEach((d,i)=>c.lineTo(cat(i),val(d[j+1])))
+      let start=true
+      data.forEach((d,i)=>{
+        if(d[j+1]===null){start=true;return}
+        if(start)c.moveTo(cat(i),val(d[j+1]))
+        else c.lineTo(cat(i),val(d[j+1]))
+        start=false
+      })
       c.stroke()
     }
     data.forEach((d,i)=>{
+      if(d[j+1]===null)return
       const v=d[j+1],w=distance*.655/k,pos=position(i,j),p=val(v),zero=val(0)
       c.fillStyle=color
       if(line){c.beginPath();c.arc(pos,p,4.3,0,Math.PI*2);c.fill()}
