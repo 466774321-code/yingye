@@ -73,9 +73,11 @@ footer{display:flex;justify-content:space-between;gap:12px;border-top:1px solid 
 #viewport{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:0 22px;container-type:size}
 #stage{position:relative;width:min(100cqw,177.777778cqh);aspect-ratio:16/9;background:#070709;user-select:none;touch-action:pan-y pinch-zoom}
 #art{width:100%;height:100%;position:absolute;left:0;top:0;display:block;cursor:pointer}
+#replay{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #targets{width:100%;height:100%;position:absolute;left:0;top:0;pointer-events:none;overflow:hidden}
 #webviews{position:absolute;inset:0;pointer-events:none}
 .target{fill:transparent;cursor:pointer;pointer-events:auto;stroke:none}
+.target:focus{outline:none}
 .target:hover,.target:focus-visible{fill:#7fbfff22;stroke:#82beff;stroke-width:2}
 #labels{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .slidebar{margin:0 26px;height:58px;position:relative;flex:none;gap:18px}
@@ -162,6 +164,7 @@ video{display:block;background:#000;width:100%;max-height:calc(90dvh - 52px)}
   <div class="work">
     <div id="viewport"><div id="stage">
       <img id="art" class="poster" alt="" draggable="false">
+      <div id="replay" aria-hidden="true"></div>
       <svg viewBox="0 0 1280 720" id="targets"></svg>
       <div id="webviews"></div>
       <p id="labels"></p>
@@ -280,7 +283,18 @@ function details(){
   }
   $('shelf').scrollTop=0
 }
-let webStage
+/*__REPLAY__*/
+let webStage,replay
+function move(delta){
+  if(!replay?.move(delta))go(page+delta)
+}
+function navigation(step=0,total=0){
+  $('back').disabled=page===0&&step===0
+  $('forward').disabled=page===book.pages.length-1&&step===total
+  $('back').title=step?'上一步':'上一页'
+  $('forward').title=step<total?'下一步':'下一页'
+  for(const id of ['back','forward'])$(id).setAttribute('aria-label',$(id).title)
+}
 function showWidgets(items){
   webStage?.dispose()
   webStage=null
@@ -289,8 +303,9 @@ function showWidgets(items){
   webStage=webRuntime.mount($('webviews'),1280,720,{onStart:()=>$('stopWeb').hidden=false})
   webStage.update(items)
 }
-$('stopWeb').onclick=()=>showWidgets(book.pages[page].webviews)
+$('stopWeb').onclick=()=>{showWidgets(book.pages[page].webviews);replay?.refresh()}
 function home(search=false){
+  replay?.dispose();replay=null
   showWidgets()
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})
   if($('movie').open)$('movie').close()
@@ -328,6 +343,7 @@ function openBook(b,n=0){
 }
 function go(i){
   if(!book||!Number.isInteger(i)||!book.pages[i])return
+  replay?.dispose();replay=null
   page=i
   const p=book.pages[i]
   showWidgets(p.webviews)
@@ -343,24 +359,28 @@ function go(i){
   }
   $('number').textContent=pad(i+1)
   $('pageName').textContent=p.title
-  $('back').disabled=i===0
-  $('forward').disabled=i===book.pages.length-1
+  navigation()
+  const hits=new Map()
   $('targets').replaceChildren()
   for(const l of p.links){
     const poly=document.createElementNS('http://www.w3.org/2000/svg','polygon')
     poly.setAttribute('points',l.points.map(pair=>pair.join(',')).join(' '))
     poly.setAttribute('class','target');poly.setAttribute('tabindex','0')
-    poly.setAttribute('role','link');poly.setAttribute('aria-label',l.title)
+    poly.setAttribute('role',l.trigger?'button':'link');poly.setAttribute('aria-label',l.title)
+    if(l.trigger)poly.setAttribute('aria-pressed','false')
+    if(l.actor)hits.set(l.actor,poly)
     const tip=document.createElementNS('http://www.w3.org/2000/svg','title')
     tip.textContent=l.title;poly.append(tip)
     function follow(){
-      if(Number.isInteger(l.page))go(l.page)
+      if(l.trigger)replay?.fire(l.actor)
+      else if(Number.isInteger(l.page))go(l.page)
       else if(/^https:\/\/[^/]/i.test(l.href))window.open(l.href,'_blank','noopener,noreferrer')
     }
     poly.onclick=follow
     poly.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();follow()}}
     $('targets').append(poly)
   }
+  if(p.playback)replay=startReplay($('replay'),p.playback,hits,p.webviews,items=>webStage?.update(items),navigation)
   const rail=$('rail')
   for(const button of rail.children)button.removeAttribute('aria-current')
   const selected=rail.children[i]
@@ -385,10 +405,10 @@ $('filter').oninput=refresh
 $('home').onclick=()=>home()
 $('infoBtn').onclick=()=>setInfo($('shelf').hidden)
 $('dismiss').onclick=()=>setInfo(false)
-$('back').onclick=()=>go(page-1)
-$('forward').onclick=()=>go(page+1)
+$('back').onclick=()=>move(-1)
+$('forward').onclick=()=>move(1)
 $('art').onclick=e=>{
-  if(Date.now()-lastSwipe<400||book.pages[page].advanceOnClick===false)return
+  if(Date.now()-lastSwipe<400||replay?.move(1)||book.pages[page].advanceOnClick===false)return
   const r=e.target.getBoundingClientRect()
   go(page+(e.clientX<r.x+r.width*.32?-1:1))
 }
@@ -397,7 +417,7 @@ $('art').addEventListener('touchstart',e=>{touch=e.touches.length===1?e.touches[
 $('art').addEventListener('touchend',e=>{
   if(!touch||!e.changedTouches.length)return
   const d=e.changedTouches[0].clientX-touch.clientX,y=e.changedTouches[0].clientY-touch.clientY
-  if(Math.abs(d)>42&&Math.abs(y)<Math.abs(d)*.65){lastSwipe=Date.now();go(page+(d<0?1:-1))}
+  if(Math.abs(d)>42&&Math.abs(y)<Math.abs(d)*.65){lastSwipe=Date.now();move(d<0?1:-1)}
   touch=null
 },{passive:true})
 $('fullBtn').hidden=!document.fullscreenEnabled
@@ -430,8 +450,8 @@ document.addEventListener('keydown',e=>{
     return
   }
   if(e.key===' '&&e.target.closest('button,a'))return
-  if(['ArrowRight','PageDown',' '].includes(e.key))go(page+1)
-  else if(['ArrowLeft','PageUp'].includes(e.key))go(page-1)
+  if(['ArrowRight','PageDown',' '].includes(e.key))move(1)
+  else if(['ArrowLeft','PageUp'].includes(e.key))move(-1)
   else if(e.key==='Home')go(0)
   else if(e.key==='End')go(book.pages.length-1)
   else if(e.key.toLowerCase()==='f'&&document.fullscreenEnabled)$('fullBtn').click()

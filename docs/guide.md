@@ -82,7 +82,7 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 
 同一个源只建立一组动作，一个目标只归属于一组。源、目标与主动画分开设置。请避免把按钮与其他对象叠放。母版、隐藏对象、媒体、模型、网页和将被转图的图层不能直接参与。主动画的 `trigger: "click"` 仍表示下一步。
 
-普通 PPTX 使用 PowerPoint [对象触发序列](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.timeline.interactivesequences)，无需宏或播放器。运行 `npm run demo:triggers` 可生成 `dist/Triggers/Triggers.pptx` 与原始工程。此功能为实验性支持。已在映页和 LibreOffice Impress 25.8 中检查指定对象的首次点击。Impress 可能在空白处或第二次点击时推进放映。桌面版 PowerPoint 仍需按目标版本验证，不能用结构校验替代。导入遇到无法识别的序列会提示并保留静态对象，建议原文件另存。
+普通 PPTX 使用 PowerPoint [对象触发序列](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.timeline.interactivesequences)，无需宏或播放器。运行 `npm run demo:triggers` 可生成 `dist/Triggers/Triggers.pptx`、同名交互 HTML 与工程 JSON。此功能为实验性支持。已在映页和 LibreOffice Impress 25.8 中检查指定对象的首次点击。Impress 可能在空白处或第二次点击时推进放映。桌面版 PowerPoint 仍需按目标版本验证，不能用结构校验替代。导入遇到无法识别的序列会提示并保留静态对象，建议原文件另存。
 
 ### 统计表生成汇报
 
@@ -148,11 +148,15 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 | 继续在映页改稿 | 保存工程 JSON | 全部工程数据，含嵌入的素材及字体 |
 | 在 PowerPoint 演示 | 导出 PPTX | 对象、动画、媒体、导航与讲稿 |
 | 在幻灯片中操作网页 | 下载文稿和启动器 | 交互 PPTX 和通用 Windows 播放器。播放器运行时，只需分发交互 PPTX |
-| 在浏览器中操作网页 | 交互 HTML | 一个文件，本地代码可离线运行，在线网址需要网络，普通图层以静态画面呈现 |
+| 在浏览器中操作网页和按钮 | 交互 HTML | 单文件回放对象触发和主动画，本地代码可离线运行，在线网址需要网络 |
 | 发送阅读稿 | 导出 PDF | 固定画面，可搜索文字索引、书签和链接，音视频只显示封面 |
 | 不装演示软件直接阅读 | 导出离线阅览 HTML | 单文件静态页面、搜索、缩略图、全屏与链接。菜单导出默认不附讲稿 |
 | 检查细节 | 当前页 PNG 或整套总览 | 固定画面 |
 | 播放一段成片 | WebM 或命令行 MP4 | 固定顺序的画面与可解码音轨 |
+
+用「文件 → 导出交互 HTML」生成带动作的单文件。浏览器中点击指定对象只触发对应效果，左右键或导航按钮推进和回退主动画，切页重进会复位。Tab 选中按钮后可用 Enter 或空格触发。在网页控件内操作时，方向键交给网页，仍可用底部按钮翻页。该格式保留图层顺序，按需把静态图层合并为带透明度的绘制片段。跨页转场、媒体播放、三维模型旋转和复杂背景混合需要在编辑器里另行检查。单页绘制片段总量限制为 6400 万像素。
+
+「检查 → 按交付格式检查」中选择 PDF 或静态阅览可指定画面。默认显示全部图层。设为初始状态可隐藏等待进入的内容，设为全部动效完成可显示所有按钮触发后的结果。对应工程 `staticState`、导出选项 `state` 和命令行 `--state=all|initial|final`。隐藏对象也会从静态稿的文字索引和热区移除。页面标题和选择附带的讲稿仍会保留。
 
 ### 按对象约定交付能力
 
@@ -416,7 +420,7 @@ npm run release
 
 加 `--web` 时，输入为本地网页文件夹、ZIP 或单个 HTML。可用 `--entry=相对路径` 选定入口。加 `--live` 时主输出文件为交互 PPTX，播放需要已配置的播放器。
 
-命令行导出也接受由 article 组成的 HTML 片段。除 PPTX 外会生成同名总览 PNG 和 review.json，--png 另存逐页 1920 × 1080 预览。--pdf 和 --viewer 另存静态 PDF 及阅览 HTML。含交互网页时，--interactive 另存离线交互 HTML，--office 另存含交互 PPTX 和启动器的 ZIP。MP4 需要支持 libx264 和 AAC 的 FFmpeg，可用 FFMPEG 指定可执行文件。帧宽为 32 的倍数，帧率取 1 至 60 的整数。媒体策略为 auto、all 或 poster，默认 auto。独立演示包含编辑器、指定工程和该工程用到的内置素材。「文件 → 恢复初始演示」可重新载入初始内容。release 默认写入 .build/release。
+命令行导出也接受由 article 组成的 HTML 片段。除 PPTX 外会生成同名总览 PNG 和 review.json，--png 另存逐页 1920 × 1080 预览。--pdf 和 --viewer 另存静态 PDF 及阅览 HTML。--interactive 另存单文件交互 HTML。含网页时，--office 另存含交互 PPTX 和启动器的 ZIP。MP4 需要支持 libx264 和 AAC 的 FFmpeg，可用 FFMPEG 指定可执行文件。帧宽为 32 的倍数，帧率取 1 至 60 的整数。媒体策略为 auto、all 或 poster，默认 auto。独立演示包含编辑器、指定工程和该工程用到的内置素材。「文件 → 恢复初始演示」可重新载入初始内容。release 默认写入 .build/release。
 
 npm test 会在 .build/test 生成实际演示、截图和独立工程测试样本。可选用 .NET 8 及 Microsoft Open XML SDK 校验 Office 2019 文件结构。此项不替代真实 PowerPoint 播放测试。
 

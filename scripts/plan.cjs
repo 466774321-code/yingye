@@ -11,9 +11,9 @@ async function main(){
     else if(arg==='--no-runtime')options.allowExternalRuntime=false
     else if(arg==='--capabilities')flags.catalog=true
     else if(arg==='--prepare')flags.prepare=true
-    else if(/^--(target|mode|out|verify|evidence)=(.+)$/.test(arg)){
+    else if(/^--(target|mode|state|out|verify|evidence)=(.+)$/.test(arg)){
       const i=arg.indexOf('='),key=arg.slice(2,i)
-      ;(['target','mode'].includes(key)?options:flags)[key]=arg.slice(i+1)
+      ;(['target','mode','state'].includes(key)?options:flags)[key]=arg.slice(i+1)
     }else if(!input&&!arg.startsWith('-'))input=arg
     else throw Error('未知选项 '+arg)
   }

@@ -184,7 +184,7 @@ $('saveInteractive').onclick=safely(async()=>{
   button.disabled=true
   try{
     save(await exportInteractive(),name+'-交互.html')
-    notify('交互 HTML 已导出。点“启动交互”运行网页，普通图层和媒体保留静态画面。')
+    notify('交互 HTML 已导出。支持按钮触发和主动画，网页需点“启动交互”，音视频保留封面。')
   }finally{button.disabled=false}
 })
 $('saveViewer').onclick=safely(async()=>{

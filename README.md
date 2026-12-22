@@ -109,7 +109,7 @@ npm run release
 
 - 「检查 → 按交付格式检查」与 `plan` 共享[交付规则](docs/guide.md#按对象约定交付能力)，列出每个对象能否编辑、点击或运行。传入 `--verify` 可回读成稿核对实际结构。
 - `export` 同时生成总览 PNG 和检查报告。可用已保存的工程 JSON。全部请求的格式生成成功后才替换旧文件。
-- `demo:triggers` 生成两页原生单击触发样例。这项能力在目标 PowerPoint 上仍需实测。
+- `demo:triggers` 生成同一份两页点击样例的 PPTX、交互 HTML 和工程 JSON。可以离线打开 HTML 直接试用，PPTX 仍需在目标 PowerPoint 上实测。
 - `test` 构建离线版并运行浏览器回归测试。媒体测试需要浏览器支持 H.264。
 - `release` 在 `.build/release/` 生成独立编辑器 `Yingye.html` 和包含源码、文档及成稿的 `Yingye-source.zip`。
 

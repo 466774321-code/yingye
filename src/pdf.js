@@ -68,7 +68,7 @@ async function exportPdf(input=project,options={}){
       '/Resources << >> /CharProcs << '+names.map(n=>n+' '+blank).join(' ')+' >> /ToUnicode '+cmap)
   }
   for(const [i,slide] of p.slides.entries()){
-    const page=pageAt(p,i)
+    const page=staticScene(pageAt(p,i),options.state??p.staticState)
     const picture=await renderPage(page,width)
     const jpg=await new Promise((done,fail)=>picture.toBlob(v=>v?done(v):fail(Error('PDF 页面编码失败')),'image/jpeg',quality))
     const image=object(reserve(),'/Type /XObject /Subtype /Image /Width '+picture.width+' /Height '+picture.height+
@@ -102,7 +102,7 @@ async function exportPdf(input=project,options={}){
       content+='<'+bytes+'> Tj ET\n'
     }
     for(const {layer:l,box:b,parentId,matrix:m} of nodesOf(page)){
-      if(!l.opacity||hidden.has(parentId)){hidden.add(l.id);continue}
+      if(!l.opacity||l.reveal===0||hidden.has(parentId)){hidden.add(l.id);continue}
       if(b.x+b.w<=0||b.y+b.h<=0||b.x>=W||b.y>=H)continue
       const url=sourceLink(l.href)
       if((l.jump&&byPage.has(l.jump))||url){

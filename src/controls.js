@@ -904,9 +904,14 @@ function deliveryPanel(){
   node('summary',area,'按交付格式检查')
   const select=field(area,'目标格式','select','pptx',null,{values:deliveryNames})
   select.id='deliveryTarget'
+  const state=field(area,'PDF 与静态阅览画面','select',project.staticState||'all',v=>{
+    project.staticState=v
+    render()
+  },{values:{all:'全部图层',initial:'初始状态',final:'全部动效完成'}})
   const report=node('div',area)
   report.id='deliveryReport'
   const render=()=>{
+    state.parentNode.hidden=!['pdf','viewer'].includes(select.value)
     report.replaceChildren()
     try{
       const data=planExport(project,{target:select.value})

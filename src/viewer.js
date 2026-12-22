@@ -1,5 +1,5 @@
 // The read-only handout never includes source code. Interactive export
-// adds isolated widgets on top of the same frozen slide and navigation.
+// adds isolated widgets and compact, individually timed painting layers.
 async function viewerData(input=project,options={}){
   const p=copyTree(input)
   await prepareFonts(p)
@@ -10,31 +10,40 @@ async function viewerData(input=project,options={}){
   const targets=new Map(p.slides.map((s,i)=>[s.id,i]))
   const pages=[]
   for(const [i,s] of p.slides.entries()){
-    const scene=pageAt(p,i),links=[],texts=[],hidden=new Set()
-    for(const {layer:l,parentId,corners,box} of nodesOf(scene)){
-      if(!l.opacity||hidden.has(parentId)){
+    const original=pageAt(p,i),interactive=options.interactive===true
+    const playback=interactive?await replayData(original,width):null
+    const scene=staticScene(original,interactive?'initial':options.state??p.staticState)
+    const triggers=new Set(interactive?(original.interactions||[]).map(a=>a.on.sourceId):[])
+    const links=[],texts=[],hidden=new Set()
+    for(const {layer:l,parentId,matrix,box} of nodesOf(playback?original:scene)){
+      if(!l.opacity||l.reveal===0||hidden.has(parentId)){
         hidden.add(l.id)
         continue
       }
-      if(box.x+box.w<=0||box.y+box.h<=0||box.x>=W||box.y>=H)continue
+      if(!playback&&(box.x+box.w<=0||box.y+box.h<=0||box.x>=W||box.y>=H))continue
       if(l.type==='text')texts.push(l.text)
       else if(l.type==='formula')texts.push(l.formula)
       else if(l.type==='table')texts.push(...l.rows.map(r=>r.join(' ')))
       else if(l.type==='chart')texts.push(...chartSeries(l),...l.data.map(r=>r.join(' ')))
       else if(l.alt)texts.push(l.alt)
-      if(!l.jump&&!l.href)continue
-      const points=corners.map(t=>[+t.x.toFixed(2),+t.y.toFixed(2)])
-      if(l.href)links.push({points,title:layerTitle(l),href:sourceLink(l.href)})
-      else if(targets.has(l.jump))links.push({points,title:layerTitle(l),page:targets.get(l.jump)})
+      if(!l.jump&&!l.href&&!triggers.has(l.id))continue
+      const points=hitOutline(l).map(([x,y])=>{
+        const t=transformPoint(matrix,x,y)
+        return [+t.x.toFixed(2),+t.y.toFixed(2)]
+      })
+      const link={points,title:layerTitle(l),...(playback?{actor:l.id}:{})}
+      if(triggers.has(l.id))links.push({...link,trigger:true})
+      else if(l.href)links.push({...link,href:sourceLink(l.href)})
+      else if(targets.has(l.jump))links.push({...link,page:targets.get(l.jump)})
     }
     const canvas=await renderPage(scene,width)
     const image=canvas.toDataURL('image/jpeg',quality)
     canvas.width=canvas.height=1
     const text=[...new Set(texts.map(x=>x.trim()).filter(Boolean))].join('\n')
-    const webviews=options.interactive===true?webItems(scene):[]
+    const webviews=interactive?webItems(original):[]
     pages.push({title:s.title||('第 '+(i+1)+' 页'),text,image,links,notes:options.notes===true?s.notes:undefined,
       ...(s.advanceOnClick===false?{advanceOnClick:false}:{}),
-      ...(webviews.length?{webviews}:{})})
+      ...(playback?{playback}:{}),...(webviews.length?{webviews}:{})})
     options.progress?.(i+1,p.slides.length)
   }
   return {title:p.name,pages}
@@ -50,6 +59,8 @@ async function exportViewer(input=project,options={}){
   // A srcdoc frame also inherits the parent's CSP. Let offline widgets use
   // embedded fonts and media without granting any new network permissions.
   if(options.interactive===true)template=template.replace("img-src data:; media-src","img-src data: blob:; font-src data: blob:; media-src data: blob:")
+  const replay=items.some(b=>b.pages.some(p=>p.playback))
+  template=template.replace('/*__REPLAY__*/',()=>replay?replayScript():'')
   const html=template.replace('/*__WEB_RUNTIME__*/',()=>options.interactive===true?webRuntimeSource:'').replace('__DECKS__',()=>json)
   return new Blob([html],{type:'text/html;charset=utf-8'})
 }

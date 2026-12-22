@@ -10,11 +10,13 @@ async function main(){
   if(web&&stats)throw Error('--web 和 --stats 请选择一种输入方式。')
   if(stats&&(live||flags.includes('--office')))throw Error('统计汇报使用原生图表，无须 --live 或 --office。')
   const options={},requirements={}
+  let state
   if(flags.includes('--require-interactive'))requirements.requireInteractive=true
   if(flags.includes('--offline'))requirements.offline=true
   if(flags.includes('--no-runtime'))requirements.allowExternalRuntime=false
   for(const arg of flags){
     if(['--web','--stats','--live','--png','--pdf','--viewer','--interactive','--office','--require-interactive','--offline','--plan','--no-runtime'].includes(arg))continue
+    if(/^--state=(initial|final|all)$/.test(arg)){state=arg.slice(8);continue}
     const opt=arg.match(/^--(entry|sheet|orientation|order|chart|output|title|source)=(.+)$/)
     if(!opt)throw Error('未知选项 '+arg)
     const [,key,value]=opt
@@ -66,15 +68,15 @@ async function main(){
     for(const [flag,ext,method] of [['--pdf','.pdf','exportPdf'],['--viewer','-viewer.html','exportViewer'],
       ['--interactive','-interactive.html','exportInteractive'],['--office','-PowerPoint.zip','exportOfficeBundle']]){
       if(!flags.includes(flag))continue
-      await writeBlob(page,stem+ext,async name=>{
-        const blob=await Yingye[name]()
+      await writeBlob(page,stem+ext,async ({name,state})=>{
+        const blob=await Yingye[name](undefined,{state})
         return new Promise((resolve,reject)=>{
           const reader=new FileReader()
           reader.onload=()=>resolve(reader.result)
           reader.onerror=()=>reject(reader.error)
           reader.readAsDataURL(blob)
         })
-      },method)
+      },{name:method,state})
     }
     if(flags.includes('--png')){
       const dir=stem+'-pages'

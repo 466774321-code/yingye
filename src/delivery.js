@@ -18,8 +18,8 @@ function capabilities(target='pptx'){
   const native=['pptx','officeBundle'].includes(target),web=['officeBundle','interactiveHtml'].includes(target)
   return {version:1,target,targets:{...deliveryNames},abilities:{...abilityNames},size:{width:W,height:H,unit:'px'},timeUnit:'ms',
     modes:[...modes],native,web,dependencies:target==='officeBundle'?['PowerPoint','contentAddIn','HTTPS player','Office.js']:[],
-    objectClicks:native?'experimental':'static',host:'HOST_NOT_RUN',
-    mainSequence:native||target==='video'?Object.keys(motionLabels):[],
+    objectClicks:native?'experimental':target==='interactiveHtml'?'once':'static',host:'HOST_NOT_RUN',
+    mainSequence:native||['video','interactiveHtml'].includes(target)?Object.keys(motionLabels):[],
     interactions:structuredClone(interactionSchema),limits:{webPackageBytes:24*1024*1024}}
 }
 // A prepared copy supplies persistent keys to generators which started with
@@ -62,7 +62,8 @@ function planExport(input=project,options={}){
   const add=(severity,code,message,ids={},alternatives=[])=>diagnostics.push({severity,code,message,...ids,alternatives})
   for(const err of errors)add('error','INVALID_PROJECT',err)
   if(!errors.length)for(const [index,s] of p.slides.entries()){
-    const page=pageAt(p,index),slideId=s.id??null
+    const original=pageAt(p,index),slideId=s.id??null
+    const page=['pdf','viewer'].includes(target)?staticScene(original,request.state??p.staticState):original
     const policies=objectPolicies(page.layers,mode),nodes=nodesOf(page)
     const sources=new Set((s.interactions||[]).map(a=>a.on.sourceId))
     const objects=[]
@@ -72,7 +73,7 @@ function planExport(input=project,options={}){
     const inherited=new Set()
     for(const {layer:l,parentId,box} of nodes){
       const rule=policies.get(l.id),native=cap.native&&rule.kind!=='raster'
-      const visible=!!l.opacity&&!hidden.has(parentId)
+      const visible=!!l.opacity&&l.reveal!==0&&!hidden.has(parentId)
       if(!visible)hidden.add(l.id)
       if(l.master||inherited.has(parentId))inherited.add(l.id)
       const features=[]
@@ -104,12 +105,12 @@ function planExport(input=project,options={}){
         issue('warning',rule.kind==='raster'?'RASTERIZED':'APPROXIMATION',rule.reason||'外观近似',l.id)
       }
       if(sources.has(l.id)){
-        addFeature('click',native,'对象点击将变为静态画面',['pptx'])
+        addFeature('click',native||target==='interactiveHtml','对象点击将变为静态画面',['pptx','interactiveHtml'])
         summary.clicks++
         if(native)issue('info','TRIGGER_EXPERIMENTAL','对象触发器需在目标 PowerPoint 放映并保存重开验证',l.id)
       }
-      if(l.jump||l.href)addFeature(l.jump?'jump':'href',target!=='video','此交付格式不支持链接',['pptx','pdf'])
-      if(layerEffects(l).length)addFeature('animate',cap.native||target==='video','此格式无法回放主动画',['pptx','video'])
+      if(l.jump||l.href)addFeature(l.jump?'jump':'href',target!=='video',visible?'此交付格式不支持链接':'当前状态隐藏了链接对象',['pptx','pdf'])
+      if(layerEffects(l).length)addFeature('animate',cap.native||['interactiveHtml','video'].includes(target),'此格式无法回放主动画',['pptx','interactiveHtml','video'])
       if(l.type==='media')addFeature('playMedia',native,'媒体对象不支持点击播放',['pptx'])
       if(l.type==='model3d')addFeature('rotateModel',native,'3D 模型只显示预览图',['pptx'])
       if(l.type!=='group'){
@@ -137,6 +138,7 @@ function planExport(input=project,options={}){
     }
   }
   return {version:1,target,mode,canExport:!diagnostics.some(v=>v.severity==='error'),host:'HOST_NOT_RUN',
+    ...(['viewer','pdf'].includes(target)?{state:request.state??p.staticState??'all'}:{}),
     dependencies:[...needs],summary,diagnostics,pages}
 }
 function enforceDelivery(p,target,options={}){
