@@ -379,6 +379,19 @@ if (result.patches.length) {
 
 ### 接入放映软件做整稿复测
 
+在已登录的 Windows 桌面和装有 PowerPoint 的电脑上，可从源码目录运行以下命令。只处理自己信任的本地 16∶9 PPTX。脚本使用 [Presentations.Open](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.presentations.open) 打开无标题的只读副本，通过 [Slide.Export](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slide.export) 导出 1280 × 720 静态图。可加 `--roundtrip` 调用 [SaveCopyAs](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.presentation.savecopyas) 并重新打开副本。脚本遵循系统的执行策略，不会为运行自动调整策略。
+
+~~~sh
+npm run demo:triggers
+npm run capture -- dist/Triggers/Triggers.pptx .build/powerpoint --roundtrip
+npm run plan -- dist/Triggers/Triggers.json --verify=dist/Triggers/Triggers.pptx --evidence=.build/powerpoint/manifest.json --out=.build/checked.json
+npm run proof -- dist/Triggers/Triggers.json .build/desktop-proof --powerpoint
+~~~
+
+采集命令需要新目录或空目录。清单记录文稿指纹、软件版本、桌面环境、字体集合摘要、幻灯片编号、动画序列数量和每页 PNG 的摘要。另存后的图在 `reopened/`，请与原始图分别核对。缺少 Windows 会返回 `HOST_NOT_RUN`。取图校验通过不代表放映实测，需按[方案附录 D 的验收用例](upgrade-plan.md)检查点击、重复进入、正常放映和保存重开。此脚本在 Linux 上仅验证过语法和缺少宿主时的处理。
+
+不指定 `--powerpoint` 时，`proof` 使用本机 LibreOffice Impress 和 Poppler。两种自动采集都会保留 `capture/manifest.json` 及与原始文稿绑定的 PNG。指定 `--screens=已有截图目录` 时只做人工参考比较，标记为 `UNVERIFIED_IMAGES`，不能驱动自动修正。若需要自动对照，再加 `--refine`。
+
 有整稿截图时先调用 `Yingye.compareDeck(p, images)`。images 为按页序排列的 PNG 或 JPEG Data URL 数组，也可以传 `{count, read: async index => dataURL}` 逐页读取。页码 index 从 0 开始。请提供完整的 16∶9 页面，避免工具栏、黑边和动画中间帧。
 
 若能程序化驱动放映软件，传给 refineExport 的 renderer 函数会收到 PPTX Blob 和 `{pass, phase, count, index}`。它要用同一软件和设置把文稿渲染为截图并按上面的格式返回。pass 从 0 开始。phase 依次可能为 baseline（原始文件）、trial（指定 index 页的静态对照稿）和 verify（改动后的整稿）。每一轮都要返回该轮全部 count 页。
@@ -391,6 +404,7 @@ console.table(report.patches)
 console.log(report.before.mae, report.after.mae, report.textAfter)
 ~~~
 
+- 自动复测时，`objects` 中的 `sources` 指向输入网页节点。`overlaps` 表示共享差异像素的候选外框，`confidence` 会标记差异很小、归因不唯一或可单独对照。重叠区域只建议人工检查。受保护对象和按钮不自动转图。命令行会核对采集文件与同一渲染环境。自定义渲染器可传 `requireEvidence:true` 并随图提供相同结构的 `evidence`。基准取图失败会报错，对照或复测时中断则返回原始 Blob 和拒绝原因。
 - 每页只试验有明显差异的可编辑艺术字。保留普通正文、已锁定对象、母版和指定导出方式的文字。「编辑优先」模式只比较。limit 默认取 3 和最高分并列对象数的较大值，上限为 12。
 - 每页至多将一个对象按图片导出。maxChanges 限制整稿总数，默认为页数，设 0 只比较。minGain 指单页 RGB 平均误差至少降低的绝对值，误差必须严格下降，变化像素比例也不能上升。
 - 最后以实际整稿复测。未改页退化则退回初始文件，未通过的改动会撤回，剩余改动最多再复测一次。report.trials、rejected 和 patches 记录对照结果、撤回原因和最终采用的设置。

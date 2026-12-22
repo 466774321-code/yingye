@@ -2,6 +2,7 @@
 const fs=require('node:fs')
 const path=require('node:path')
 const {withStudio}=require('./browser.cjs')
+const {validateCapture}=require('./capture.cjs')
 async function main(){
   const flags={},options={}
   let input
@@ -23,8 +24,13 @@ async function main(){
   if(flags.evidence&&!flags.verify)throw Error('--evidence 需要配合 --verify')
   if(flags.verify&&!['pptx','officeBundle'].includes(options.target??'pptx'))throw Error('--verify 支持 PPTX 成稿')
   if(flags.out&&[input,flags.verify,flags.evidence].some(f=>f&&path.resolve(f)===path.resolve(flags.out)))throw Error('报告不能覆盖输入文件')
+  let evidence
+  if(flags.evidence){
+    try{evidence=validateCapture(flags.verify,flags.evidence).evidence}
+    catch(e){console.error(e.message);process.exitCode=2;return}
+  }
   const payload={options,raw:input?fs.readFileSync(input,'utf8'):null,catalog:flags.catalog,prepare:flags.prepare,
-    evidence:flags.evidence?JSON.parse(fs.readFileSync(flags.evidence,'utf8')):undefined}
+    evidence}
   const data=await withStudio(async page=>{
     if(flags.verify){
       await page.evaluate(()=>{

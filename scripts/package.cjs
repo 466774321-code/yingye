@@ -12,9 +12,10 @@ async function release(){
     '.gitignore','.gitattributes','tests/studio.cjs','tests/webview.cjs','tests/web-package.cjs','tests/statistics.cjs','tests/interactions.cjs',
     'tests/delivery.cjs',
     'tests/replay.cjs',
+    'tests/capture.cjs',
     'tests/clip.mp4','tests/openxml/Program.cs','tests/openxml/Validate.csproj'
   ]
-  const folders={src:/\.(js|html|css)$/,scripts:/\.(cjs|cmd)$/,assets:/\.(jpg|png|glb|xml)$/}
+  const folders={src:/\.(js|html|css)$/,scripts:/\.(cjs|cmd|ps1)$/,assets:/\.(jpg|png|glb|xml)$/}
   for(const [folder,pattern] of Object.entries(folders)){
     for(const item of fs.readdirSync(path.join(root,folder),{withFileTypes:true})){
       if(item.isFile()&&!/^[.~]/.test(item.name)&&pattern.test(item.name))files.push(folder+'/'+item.name)

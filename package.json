@@ -3,13 +3,14 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs && node tests/statistics.cjs && node tests/interactions.cjs && node tests/delivery.cjs && node tests/replay.cjs",
+    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs && node tests/statistics.cjs && node tests/interactions.cjs && node tests/delivery.cjs && node tests/replay.cjs && node tests/capture.cjs",
     "plan": "node scripts/plan.cjs",
     "export": "node scripts/export.cjs",
     "demo:triggers": "npm run build && node scripts/interactions.cjs",
     "demo:pendulum": "npm run build && node scripts/pendulum.cjs",
     "demo:multi-web": "npm run build && node scripts/multi-web.cjs",
     "demo:online": "npm run build && node scripts/online.cjs",
+    "capture": "node scripts/capture.cjs",
     "proof": "node scripts/proof.cjs",
     "release": "npm run build && node scripts/package.cjs",
     "film": "node scripts/film.cjs"

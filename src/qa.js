@@ -286,14 +286,41 @@ async function compareExport(p,index,actual,options={}){
       const v=measure({x,y,w:80,h:80})
       if(v.changed)regions.push(v)
     }
-    const hidden=new Set(),locked=new Set()
+    const hidden=new Set(),locked=new Set(),protectedIds=new Set(),sources=new Map()
+    const page=p.slides[index]
+    for(const info of scene.sources||[])for(const id of info.outputs){
+      if(!sources.has(id))sources.set(id,[])
+      sources.get(id).push(info.path)
+    }
+    const actions=new Set((page.interactions||[]).flatMap(actionIds))
+    const required=new Set((p.delivery?.requires||[]).filter(t=>t.slideId===page.id).map(t=>t.objectId))
     for(const {layer:l,parentId,box} of nodesOf(scene)){
       if(l.locked||l.master||locked.has(parentId))locked.add(l.id)
+      if(required.has(l.id)||actions.has(l.id)||l.jump||l.href||l.component||l.morph||l.exportAs||protectedIds.has(parentId))protectedIds.add(l.id)
       if(!l.opacity||hidden.has(parentId)){hidden.add(l.id);continue}
       if(l.type==='group')continue
       const v=measure(box)
       if(!v?.changed)continue
-      objects.push({index,id:l.id,name:layerTitle(l),type:l.type,locked:locked.has(l.id),...policies.get(l.id),...v})
+      objects.push({index,slideId:page.id,id:l.id,name:layerTitle(l),type:l.type,locked:locked.has(l.id),
+        sources:sources.get(l.id)||[],protected:protectedIds.has(l.id),...policies.get(l.id),...v})
+    }
+    // Intersections are upper bounds. A foreground may be transparent.
+    // Only select unambiguous objects for unattended comparison.
+    for(const [z,o] of objects.entries()){
+      const a=o.box
+      const overlaps=[]
+      for(const [j,other] of objects.entries()){
+        if(z===j||j<z&&other.type!=='text')continue
+        const b=other.box,x=Math.max(a.x,b.x),y=Math.max(a.y,b.y)
+        const w=Math.min(a.x+a.w,b.x+b.w)-x,h=Math.min(a.y+a.h,b.y+b.h)-y
+        if(w<=0||h<=0)continue
+        const shared=measure({x,y,w,h}).changed
+        if(shared>0)overlaps.push({id:other.id,above:j>z,shared})
+        if(overlaps.length>=12)break
+      }
+      o.overlaps=overlaps
+      o.confidence=o.changed<64||o.mae<.01?'low':overlaps.length?'ambiguous':'isolated'
+      o.autoEligible=o.confidence==='isolated'&&!o.protected&&!o.locked
     }
     const score=v=>v.changed*Math.sqrt(v.changedRatio)
     for(const arr of [regions,objects])arr.sort((u,v)=>score(v)-score(u))
@@ -303,14 +330,14 @@ async function compareExport(p,index,actual,options={}){
   const visual=objectPolicies(scene.layers,'visual')
   const suggestions=[],scores=[]
   for(const o of objects){
-    if(o.locked||o.type!=='text'||o.kind!=='native'||visual.get(o.id)?.kind!=='raster')continue
+    if(o.locked||o.protected||o.type!=='text'||o.kind!=='native'||visual.get(o.id)?.kind!=='raster')continue
     const layer=byId(scene.layers,o.id)
     if(layer.exportAs||!layer.text.trim()||o.changed<64)continue
     scores.push(o.changed*Math.sqrt(o.changedRatio))
     suggestions.push({index,id:o.id,changes:{exportAs:'image'}})
   }
   const mae=sums[len-1]/(3*W*H)
-  return {index,width:W,height:H,threshold,mae,meanError:mae/255,changedRatio:changes[len-1]/(W*H),
+  return {index,slideId:p.slides[index].id,width:W,height:H,threshold,mae,meanError:mae/255,changedRatio:changes[len-1]/(W*H),
     suggestions:suggestions.slice(0,limit),tieCount:scores.filter(n=>n===scores[0]).length,objects:objects.slice(0,limit),regions:regions.slice(0,limit),
     diff:options.includeDiff===false?undefined:diff.toDataURL()}
 }

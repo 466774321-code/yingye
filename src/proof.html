@@ -281,7 +281,8 @@ function show(i){
   const objects=p.objects.length?p.objects:p.regions
   write('explain',objects.length?'按变化范围排序，点击定位。相交外框可能重复计算同一像素。':'未检测到超过阈值的像素。')
   for(const v of objects.slice(0,6)){
-    entry('objects',v.id||'区域 '+v.box.x+', '+v.box.y,pct(v.changedRatio),v.name,v.box)
+    const reason=v.protected?'受保护':v.locked?'已锁定':v.confidence==='ambiguous'?'与 '+v.overlaps.map(x=>x.id).slice(0,3).join('、')+' 重叠':v.confidence==='low'?'差异很小':''
+    entry('objects',v.id||'区域 '+v.box.x+', '+v.box.y,pct(v.changedRatio),[v.name,reason].filter(Boolean).join(' · '),v.box)
   }
   display(mode)
 }
