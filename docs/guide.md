@@ -369,7 +369,7 @@ npm run check:examples
 
 ## AI 设计与修改
 
-「AI 设计」可复制网页、自由画布或自动排版提示词。将返回的 HTML 片段或工程 JSON 粘贴进窗口，选择追加或替换。编辑器在本机解析，不会自行向模型服务发送文件。选择「转为自由画布」可逐对象修改网页内容，转换会固定当次布局。保留原 HTML 以便日后重新排版。
+「AI 设计」可复制网页、自由画布或自动排版提示词。将返回的 HTML 片段或工程 JSON 粘贴进窗口，选择追加或替换。编辑器在本机解析，不会自行向模型服务发送文件。选择「转为自由画布」可逐对象修改网页内容，转换默认固定当次布局。可为需要继续重排的 Flex 容器加 [`data-flow`](#保留-flex-排版)。建议另存原 HTML，便于日后修改 CSS。
 
 HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在同一形状上。四边颜色、线型或粗细不同时，映页会生成独立路径。支持四角不同的圆角、椭圆角和 `clip-path: inset(10px 5% round 20px 4px)`。选中形状后可在「描边位置」切换内侧或居中，工程属性为 `stroke.align` 的 `inside` 或 `center`。部分阅读器会把内侧描边显示为居中，粗线条建议在目标播放器复核。
 
@@ -382,6 +382,29 @@ HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在
 内联 SVG 和独立 .svg 文件都可用 `<use href="#icon">` 引用同一 SVG 中的 symbol、g、path、text 或基本图形。也兼容 `xlink:href`。需要调整大小时，为 symbol 提供 viewBox，为 use 设置宽高。普通图形的 x、y 使用数字或 px。每次引用都会展开为独立对象，渐变、currentColor、旋转与可编辑文字随实例计算。用 `data-id` 给实例命名。通过 `inspectLayout(...).sources` 或 `parseSVG(...).sources` 可根据原定义的 `outputs`、`instances` 和引用的 `reference` 找到输出对象。
 
 仅解析文件内的引用。外部、重复、缺失、循环的引用给出提示，其他有效图形继续转换。最多展开 20000 个节点、24 层引用。SVG 文字的倾斜和非等比缩放会近似处理，复杂 tspan 合并为一段。建议把图形放在 viewBox 内，避免依赖裁剪和滤镜。
+
+### 保留 Flex 排版
+
+把下面的 HTML 粘到「AI 设计」中。转为自由画布后，双击「潮汐观测」改成两行，正文会下移 76 像素。打开导出后未修改的 PPTX，在映页里也能继续重排。直接在 PowerPoint 里编辑时，各对象的位置固定。
+
+~~~html
+<article data-title="观测日志" style="background:#082e39;color:#ffe9c2;padding:96px">
+  <section data-id="log" data-flow style="display:flex;flex-direction:column;
+           gap:24px;width:1000px;height:520px;padding:44px 56px;
+           background:#113e4b;border-radius:36px">
+    <p data-id="date" style="font:22px/32px Arial;color:#72e3d0">06:30  /  NORTH BAY</p>
+    <h1 data-id="title" style="font-size:64px;line-height:76px">潮汐观测</h1>
+    <p data-id="detail" style="font-size:32px;line-height:46px">从退潮后的岩石上，找出上一次涨潮的水线。</p>
+  </section>
+</article>
+~~~
+
+- `data-flow` 和 `data-flow="auto"` 启用[组合自动排版](#组合自动排版)，按内容调整普通横排文字高度。若文字框需要固定高度，使用 `data-flow="fixed"`。用 `gap` 设间隔，给容器预留改字的空间。
+- 支持单行 `row`、单列 `column`、居中、起点、终点、交叉轴拉伸和 `space-between`。可嵌套。每个直接子项应对应一个图层或组合，多层内容可用 `data-group` 包起来。带背景、描边或不等内边距时，选择卡片内的「内容」组合调整排列。
+- 映页先读取浏览器的实际尺寸，再试排每个子项。遇到 Grid、反向排列、换行、绝对定位、外边距或试排不符，会保留原位置并给出提示。转换后按画布规则重排，CSS 的伸缩比例、百分比和媒体查询不会动态执行。
+- AI 可读取 `Yingye.inspectLayout(p, i).sources`。成功时 `flowGroupId` 指向排版组合，跳过时 `warnings` 给出原因。通过 `Yingye.capabilities().groupFlow.html` 可查询支持的模式。
+
+### 网页示例
 
 下面的片段可直接粘贴。每页用一个 article。支持内联 style、共用样式、CSS 变量、Flex、Grid、绝对定位、富文本、内联 SVG、多色标线性和径向渐变、基本变换、阴影和模糊。图片使用工程键名或内嵌数据。脚本、远程资源和伪元素不参与渲染。复杂 SVG 滤镜、蒙版、多层背景、3D 场景深度排序等没有完整的浏览器等价物。
 

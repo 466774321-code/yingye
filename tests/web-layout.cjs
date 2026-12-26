@@ -79,6 +79,122 @@ async function typography(page){
   await exportPptx(page,path.join(dir,'flow.pptx'),'flowDeck')
   ok('网页按真实行框测量混排、字距与空白，导出回读逐行相同，修改宽度自动重排，缺字库报告定位到对象')
 }
+async function flexLayout(page){
+  const html=`<article style="padding:40px">
+    <section data-id="card" data-name="进度" data-flow data-enter="fade"
+      style="display:flex;flex-direction:column;width:560px;height:420px;--space:18px;gap:var(--space);
+        background:#dfeeee;border-radius:32px;border:4px solid #127A83;padding:20px 54px;font:25px/34px Arial">
+      <p data-id="title">研究进度</p>
+      <p style="display:none">隐藏</p>
+      <p data-id="body">阶段 <b>01</b></p>
+      <div data-id="links" data-flow="fixed" style="display:flex;align-items:center;justify-content:space-between;height:80px;gap:20px">
+        <div data-id="left" style="width:88px;height:56px">01</div>
+        <div data-id="right" data-href="https://example.org/" style="width:94px;height:56px">02</div>
+      </div>
+    </section>
+    <p data-id="layer-1.2">另一段文字</p>
+  </article>`
+  const result=await page.evaluate(async source=>{
+    const a=Yingye,p=window.flexDeck=a.parse(source),original=JSON.stringify(p)
+    const inspect=q=>a.inspectLayout(q)
+    const boxes=q=>Object.fromEntries(inspect(q).elements.filter(v=>v.type!=='group').map(v=>[v.id,v.box]))
+    const canvas={name:'画布',slides:[a.toCanvas(p,0)]}
+    const edited=q=>a.patchElement(q,0,'title',{text:'新的研究标题\n第二行'})
+    const fixed=a.parse(source.replaceAll(/ data-flow(?:="fixed")?/g,''))
+    const info=inspect(p),card=info.sources.find(s=>s.id==='card')
+    const exported=await a.exportPptx(p),back=await a.importPptx(exported),audit=await a.auditRoundTrip(p,exported)
+    const rules=q=>inspect(q).elements.filter(v=>v.flow).map(v=>[v.id,v.flow])
+    return {original:JSON.stringify(p)===original,issues:info.issues,warnings:info.warnings,card,boxes:boxes(p),fixed:boxes(fixed),
+      before:boxes(canvas),after:boxes(edited(canvas)),again:boxes(edited(back.project)),
+      rules:rules(p),untagged:rules(fixed),back:rules(back.project),audit:audit.issues,
+      animation:inspect(back.project).elements.find(v=>v.id==='card').animation?.type,
+      href:inspect(back.project).elements.find(v=>v.id==='right').href,
+      attr:a.capabilities().groupFlow.html.attribute}
+  },html)
+  assert.deepEqual(result.issues,[]);assert.deepEqual(result.warnings,[])
+  assert.deepEqual(result.boxes,result.fixed)
+  assert.deepEqual(result.boxes,result.before)
+  assert.equal(result.attr,'data-flow')
+  assert.deepEqual(result.untagged,[])
+  assert.ok(result.original)
+  assert.equal(result.rules.length,2)
+  assert.equal(result.card.flowGroupId,result.rules[0][0])
+  assert.notEqual(result.card.flowGroupId,'layer-1.2')
+  assert.equal(result.rules[0][1].gap,18)
+  assert.equal(result.rules[1][1].justify,'space-between')
+  assert.equal(result.rules[1][1].autoHeight,false)
+  assert.deepEqual(result.rules,result.back)
+  assert.deepEqual(result.audit,[])
+  assert.equal(result.animation,'fade')
+  assert.equal(result.href,'https://example.org/')
+  for(const id of ['body','left','right']){
+    assert.equal(result.after[id].y,result.before[id].y+34)
+    assert.equal(result.again[id].y,result.after[id].y)
+  }
+  assert.deepEqual(result.before['card-bg'],result.after['card-bg'])
+  await exportPptx(page,path.join(dir,'flex.pptx'),'flexDeck')
+  ok('HTML 嵌套 Flex 按需保留组合排版，背景边框不占位，改字可重排，链接、动效和两级规则随 PPTX 回读')
+  const cases=await page.evaluate(()=>{
+    const report=(css,extra='',value='auto',child='')=>{
+      const s='<article><div data-id="parent"><section data-id="stack" data-flow="'+value+'" style="display:flex;flex-direction:column;width:410px;height:300px;gap:12px;'+css+'"><p data-id="top" style="'+extra+'">说明</p>'+child+'</section></div></article>'
+      const inspect=html=>Yingye.inspectLayout(Yingye.parse(html))
+      const l=inspect(s),original=inspect(s.replace(' data-flow="'+value+'"',''))
+      const frames=m=>m.elements.map(v=>[v.id,v.box])
+      return {issues:l.issues,warnings:l.sources.find(s=>s.id==='stack').warnings,flows:l.elements.filter(v=>v.flow).map(v=>v.id),
+        ids:l.elements.map(v=>v.id),match:JSON.stringify(frames(l))===JSON.stringify(frames(original))}
+    }
+    return {one:report('line-height:1.32'),painted:report('background:#eee'),fixed:report('','height:100px','fixed'),failures:[
+      report('display:grid'),report('flex-wrap:wrap'),report('flex-direction:column-reverse'),report('','margin-top:8px'),
+      report('','position:absolute'),report('','height:100px'),report('','','bad'),report('','width:50%'),
+      report('','transform:rotate(15deg)'),report('','','auto','<div><p>1</p><p>2</p></div>')]}
+  })
+  assert.deepEqual(cases.one.flows,['stack'])
+  assert.ok(['parent','stack','stack-bg','top'].every(id=>cases.painted.ids.includes(id)))
+  assert.deepEqual(cases.fixed.flows,['stack'])
+  for(const t of cases.failures){
+    assert.deepEqual(t.issues,[]);assert.deepEqual(t.flows,[])
+    assert.ok(t.match&&t.warnings.some(s=>s.includes('data-flow')),JSON.stringify(t))
+  }
+  ok('保留单项、非整数行距和指定框高，遇到换行、定位、Grid 或尺寸不符时按原位输出并定位到 HTML 节点')
+}
+async function guideExample(page){
+  const guide=fs.readFileSync('docs/guide.md','utf8')
+  const html=guide.match(/<article data-title="观测日志".*?<\/article>/s)?.[0]
+  assert.ok(html,'手册应包含可粘贴的排版示例')
+  await page.click('#ai')
+  await page.fill('#json',html)
+  await page.click('#apply')
+  await page.getByText('转为自由画布',{exact:true}).click()
+  const view=()=>page.evaluate(()=>{
+    const page=Yingye.inspectLayout()
+    return {type:Yingye.getProject().slides[0].type,groups:page.elements.filter(l=>l.flow).length,
+      body:page.elements.find(l=>l.id==='detail').box.y,title:page.elements.find(l=>l.id==='title').box}
+  })
+  const state=await view(),box=state.title
+  assert.equal(state.groups,1)
+  assert.equal(state.type,'canvas')
+  const r=await page.locator('#stage').boundingBox()
+  await page.mouse.dblclick(r.x+(box.x+40)*r.width/1280,r.y+(box.y+box.h/2)*r.height/720)
+  assert.equal(await page.inputValue('#inlineEdit'),'潮汐观测')
+  await page.fill('#inlineEdit','北湾日志\n潮汐观测')
+  await page.locator('#inlineEdit').blur()
+  assert.equal((await view()).body-state.body,76)
+  const [download]=await Promise.all([page.waitForEvent('download'),page.click('#download')])
+  const file=path.join(dir,'guide-flex.pptx')
+  await download.saveAs(file)
+  const reopened=await page.evaluate(async bytes=>{
+    const a=Yingye,{project:p}=await a.importPptx(new Blob([new Uint8Array(bytes)]))
+    const title=a.inspectLayout(p).elements.find(e=>e.id==='title')
+    const updated=a.patchElement(p,0,'title',{text:'潮汐观测'})
+    return {text:title.text,body:a.inspectLayout(updated).elements.find(e=>e.id==='detail').box.y}
+  },Array.from(fs.readFileSync(file)))
+  assert.deepEqual(reopened,{text:'北湾日志\n潮汐观测',body:state.body})
+  await page.click('#undo')
+  assert.deepEqual(await view(),state)
+  await page.click('#undo')
+  assert.equal((await view()).type,'html')
+  ok('手册 HTML 可从 AI 设计转为自由画布，双击标题改成两行后正文下移 76 像素，可下载 PPTX 和撤销回源码')
+}
 async function decomposition(page){
   const result=await page.evaluate(async({card,projection})=>{
     const api=Yingye,p=api.parse(card)
@@ -235,4 +351,4 @@ async function canvasHits(page){
   await page.keyboard.press('Escape')
   ok('嵌套裁剪、翻转与适应框留白不遮挡下层编辑，锁定组合的子项只在放映时可点击')
 }
-withStudio(async page=>{await vectors(page);await typography(page);await decomposition(page);await clippedPhotos(page);await canvasHits(page)}).catch(e=>{console.error(e);process.exitCode=1})
+withStudio(async page=>{await vectors(page);await typography(page);await flexLayout(page);await guideExample(page);await decomposition(page);await clippedPhotos(page);await canvasHits(page)}).catch(e=>{console.error(e);process.exitCode=1})

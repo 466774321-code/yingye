@@ -496,7 +496,7 @@ function compileLayers(input,projectData={},dest={}){
       l.textRows=textRows(l.warp||l.textPath?{...l,wrap:false}:l)
       l.lines=l.textRows.map(row=>row.parts.map(r=>r.text).join(''))
       l.textHeight=l.textRows.reduce((sum,r)=>sum+r.height,0)
-      if(autoHeight&&!l.warp&&!l.textPath&&!vertical(l))l.h=Math.max(1,Math.ceil(l.textHeight))
+      if(autoHeight&&!l.warp&&!l.textPath&&!vertical(l))l.h=flowTextHeight(l,l.textHeight)
       if(l.textPath){
         l.pathParts=pathTextParts(l)
         if(!l.pathParts.length) throw Error('路径上没有可显示的文字')

@@ -20,6 +20,12 @@ function flowAxes(f,l){
   const autoHeight=f.autoHeight&&l.type==='text'&&!l.warp&&!l.textPath&&!vertical(l)&&!(stretch&&f.direction==='row')
   return {x:true,y:true,w:stretch&&f.direction==='column',h:stretch&&f.direction==='row'||autoHeight,autoHeight}
 }
+function flowTextHeight(l,measured){
+  // Browsers place CSS lines on fractional pixels. Avoid adding almost a
+  // pixel per line box when the browser's height already fits the text.
+  if(l.webWrap&&Math.abs(l.h-measured)<.1)return l.h
+  return Math.max(1,Math.ceil(measured))
+}
 function compileFlow(g,p,compile,warnings){
   const f=g.flow=groupFlow(g,p),row=f.direction==='row'
   const width=g.viewW||g.w,height=g.viewH||g.h
