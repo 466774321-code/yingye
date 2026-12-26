@@ -49,13 +49,15 @@ function deliveryPlan(input,options,validated){
   const {target='pptx',mode=input.mode??'balanced',requires=[],requireInteractive=false,allowExternalRuntime=true,offline=false}=request
   const cap=capabilities(target),p={...input,mode}
   if(!Array.isArray(requires)||[requireInteractive,allowExternalRuntime,offline].some(v=>typeof v!=='boolean'))throw Error('请检查交付要求和格式')
-  const errors=validated?[]:inspect(p)
+  const scenes=validated||[]
+  const errors=validated?[]:inspect(p,(page,i)=>{scenes[i]=page})
   const pages=[],diagnostics=[],needs=new Set(cap.dependencies)
   const summary={objects:0,editableText:0,text:0,webviews:0,posters:0,online:0,clicks:0,approx:0,raster:0}
   const add=(severity,code,message,ids={},alternatives=[])=>diagnostics.push({severity,code,message,...ids,alternatives})
   for(const err of errors)add('error','INVALID_PROJECT',err)
   if(!errors.length)for(const [index,s] of p.slides.entries()){
-    const original=validated?.[index]??pageAt(p,index),slideId=s.id??null
+    const original=scenes[index],slideId=s.id??null
+    if(!validated)scenes[index]=null
     const page=['pdf','viewer'].includes(target)?staticScene(original,request.state??p.staticState):original
     const policies=objectPolicies(page.layers,mode),nodes=nodesOf(page)
     const sources=new Set((s.interactions||[]).map(a=>a.on.sourceId))
@@ -147,13 +149,15 @@ function enforceDelivery(p,target,options={},validated){
 }
 
 async function contentId(input){
+  return snapshotId(input?.slides?{theme:'pine',...prepareProject(input)}:input)
+}
+async function snapshotId(snapshot){
   // Formatting and JSON property order are irrelevant for revisions.
   // Slide order and the exact bytes of an exported file are significant.
   function canonical(key,value){
     if(!value||typeof value!=='object'||Array.isArray(value))return value
     return Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]]))
   }
-  const snapshot=input?.slides?{theme:'pine',...prepareProject(input)}:input
   const bytes=snapshot instanceof Blob?await snapshot.arrayBuffer():new TextEncoder().encode(JSON.stringify(snapshot,canonical))
   const hash=await crypto.subtle.digest('SHA-256',bytes)
   return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')

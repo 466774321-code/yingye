@@ -131,6 +131,43 @@ async function localEditProbe(page){
     return {pages:p.slides.length,calls,syncMs:measurements}
   })
 }
+// Compare a single-page AI feedback ZIP with a full visual review. Exclude
+// inspection of the resulting ZIP from the wall-clock measurement.
+async function feedbackProbe(page,pages,runs){
+  const results=await page.evaluate(async({pages,runs})=>{
+    const text=(id,x,y,w,h,size,text)=>({type:'text',id,x,y,w,h,font:'Arial',size,text,color:'#20242A'})
+    const p={name:'反馈对照',slides:Array.from({length:pages},(_,i)=>({id:'p'+i,type:'canvas',layers:[
+      {type:'rect',id:'rule',x:60,y:112,w:1160,h:3,color:'#024477'},
+      text('title',60,40,1120,64,40,'复核第 '+(i+1)+' 页  /  Sample '+(i+1)),
+      ...Array.from({length:16},(_,k)=>text('cell'+k,60+585*(k%2),150+62*Math.floor(k/2),535,58,19,
+        '2026 年第 '+(k+1)+' 行    对照    '+(k*12.3).toFixed(2)+' %    /    A–B')),
+      text('footer',60,660,300,42,14,'Yingye    '+(i+1))
+    ]}))}
+    const index=Math.floor(pages/2),source=await Yingye.revision(p),out={pages,index,source}
+    const original=layout
+    let calls=0
+    layout=(...args)=>{calls++;return original(...args)}
+    try{
+      for(const mode of ['single','review']){
+        const raw=[]
+        for(let i=-1;i<runs;i++){
+          calls=0
+          const start=performance.now()
+          const file=mode==='single'?await Yingye.feedbackBundle(p,{pages:[index]}):await Yingye.review(p)
+          const ms=Math.round(10*(performance.now()-start))/10
+          const check=mode==='single'?JSON.parse(await (await JSZip.loadAsync(file)).file('inspect.json').async('string')):file
+          if(check.errors.length||check.export.total!==pages*19||check.pages.length!==(mode==='single'?1:pages)||
+            mode==='single'&&(check.pages[0].index!==index||check.baseRevision!==source))throw Error('反馈结果不完整')
+          if(i>=0)raw.push({ms,calls})
+        }
+        out[mode]={raw}
+      }
+      return out
+    }finally{layout=original}
+  },{pages,runs})
+  for(const mode of ['single','review'])results[mode].ms=stats(results[mode].raw.map(v=>v.ms))
+  return results
+}
 function compare(before,current){
   if(!before)return
   const comparisons=[]
@@ -151,6 +188,7 @@ async function main(){
   const flags={}
   for(const arg of process.argv.slice(2)){
     if(arg==='--samples')flags.samples=true
+    else if(arg==='--feedback')flags.feedback=true
     else if(/^--(runs|sizes|out|baseline|studio)=.+$/.test(arg))flags[arg.slice(2,arg.indexOf('='))]=arg.slice(arg.indexOf('=')+1)
     else throw Error('未知参数 '+arg)
   }
@@ -197,6 +235,14 @@ async function main(){
         await page.evaluate(()=>delete window.bench)
       }
       await cdp.detach()
+      if(flags.feedback){
+        data.feedback=[]
+        for(const pages of sizes){
+          const probe=await feedbackProbe(page,pages,runs)
+          data.feedback.push(probe)
+          console.log(pages+' 页  单页反馈 '+probe.single.ms.median+' ms  整稿检查 '+probe.review.ms.median+' ms')
+        }
+      }
     },flags.studio)
     data.comparison=compare(previous,data)
     fs.writeFileSync(dest,JSON.stringify(data,null,2)+'\n')

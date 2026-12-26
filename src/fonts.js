@@ -83,7 +83,7 @@ async function embedFonts(zip,p,pres){
 }
 // Probe only faces the presentation requests, plus their local substitutes.
 // FontFaceSet.check() also returns true when no face with that name exists.
-async function fontReport(p=project){
+async function fontReport(p=project,scenes){
   const used=new Map(),local=new Map(),custom=new Map((p.fonts||[]).map(f=>[f.name.toLowerCase(),f]))
   const requests=new Map()
   const add=(name,i,objectId,fallbacks=[])=>{
@@ -95,7 +95,8 @@ async function fontReport(p=project){
     requests.get(name).set(key,{index:i,objectId,fallbacks})
   }
   for(const [i,slide] of p.slides.entries()){
-    walk(layout(slide,i,p).layers,l=>{
+    if(scenes&&!scenes.has(i))continue
+    walk((scenes?.get(i)??layout(slide,i,p)).layers,l=>{
       if(l.type==='formula')add('Cambria Math',i,l.id)
       else if(['text','table','chart'].includes(l.type)){
         if(l.runs?.length)l.runs.forEach(r=>add(r.font||l.font,i,l.id,r.fallbacks||l.fallbacks))

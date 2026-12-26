@@ -984,12 +984,13 @@ function deliveryPanel(){
 }
 async function reviewPanel(ticket){
   heading('导出检查')
-  const result=getEditability(project)
-  const errors=inspect(project)
+  const scenes=new Map()
+  const errors=inspect(project,(page,i)=>scenes.set(i,page))
+  const result=getEditability(project,project.mode,scenes)
   const area=node('div',ed)
   node('div',area,Math.round(result.ratio*100)+'%').className='stat'
   help('全稿 '+result.total+' 个可见对象中，'+result.native+' 个原生导出，'+result.approx+' 个近似还原，'+result.raster+' 个局部转图。',area)
-  if(result.text.total)help('文字层中可继续编辑 '+result.text.editable+' / '+result.text.total+'。',area)
+  if(result.text.total)help('文字层中可整段编辑 '+result.text.editable+' / '+result.text.total+'。',area)
   help('图片和模型按原生图片、模型计数。组合按内部对象计数。',area)
   field(ed,'导出方式','select',result.mode,v=>project.mode=v,{values:{balanced:'智能平衡',edit:'编辑优先',visual:'视觉优先'},rebuild:true})
   deliveryPanel()
@@ -1005,7 +1006,7 @@ async function reviewPanel(ticket){
   }
   const fontList=node('details',ed)
   const summary=node('summary',fontList,'检查所用字体…')
-  fontReport(project).then(report=>{
+  fontReport(project,errors.length?undefined:scenes).then(report=>{
     if(ticket!==reviewTicket)return
     const missing=report.filter(f=>f.source==='unavailable')
     summary.textContent='所用字体 '+report.length+(missing.length?' · 本机未找到 '+missing.length+' 种':'')
@@ -1048,16 +1049,19 @@ async function reviewPanel(ticket){
     for(const error of errors) help(error,hints).className='warning'
     return
   }
-  const stacks=textStacks(project,current)
+  const scene=scenes.get(current),nodes=nodesOf(scene)
+  scenes.clear()
+  const stacks=stacksOnPage(scene,current,nodes)
   if(stacks.length){
     help('检测到 '+stacks.length+' 组叠字。重复文字可能是刻意设计的轮廓或阴影，请结合完整画面检查。',hints)
     if(slideNow().type==='canvas')stackEditor()
   }
   const entries=result.pages[current].objects.filter(l=>l.reason)
-  const issues=[...new Set([...activePage.warnings,...detectOverflow(project,current).map(i=>i.message),...detectOverlap(project,current).map(i=>i.message)])]
+  const issues=[...new Set([...scene.warnings,...overflowProblems(nodes).map(i=>i.message),...overlapProblems(nodes).map(i=>i.message)])]
   for(const t of entries) issues.push(t.name+' · '+t.reason+'，'+(t.kind==='approx'?'将近似还原':'将局部转图'))
-  const contrasts=await checkContrast(project,current)
-  if(ticket!==reviewTicket) return
+  const images=await readyImages(scene.layers)
+  if(ticket!==reviewTicket)return
+  const contrasts=contrastProblems(scene,images)
   issues.push(...contrasts.map(i=>i.message))
   if(!issues.length) help('未发现溢出、明显文字重叠或低对比度。',hints)
   for(const warning of issues) help(warning,hints).className='warning'

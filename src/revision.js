@@ -1,12 +1,12 @@
 // Geometry-only, revision-bound patches from an external reviewer. The
 // legacy edit API is separate so it cannot silently opt out of these checks.
 const revisionFields=Object.freeze(['x','y','w','h'])
-function revisionLocks(p,index,scene=pageAt(p,index)){
+function revisionLocks(p,index,scene=pageAt(p,index),nodes=nodesOf(scene)){
   const slide=p.slides[index]
   const targets=new Set((slide.interactions||[]).flatMap(actionIds))
   const locks=new Map()
   for(const binding of p.bindings||[])if(binding?.slideId===slide.id)locks.set(binding.objectId,'数据绑定')
-  for(const {layer:l,parentId} of nodesOf(scene)){
+  for(const {layer:l,parentId} of nodes){
     const reason=locks.get(parentId)||locks.get(l.id)||(l.master?'母版':l.locked?'已锁定':
       !l.opacity?'已隐藏':l.component?'组件实例':l.jump||l.href||targets.has(l.id)?'点击与链接':
       layerEffects(l).length||l.morph?'动画或跨页匹配':
@@ -100,7 +100,7 @@ function pageNumbers(p,indices){
   const values=indices??p.slides.map((_,i)=>i)
   if(!Array.isArray(values)||!values.length||new Set(values).size!==values.length||
     values.some(i=>!Number.isInteger(i)||i<0||i>=p.slides.length))throw Error('需要不重复的有效页面序号，第一页为 0')
-  return values
+  return [...values]
 }
 function feedbackProperties(layer){
   // Whitelist scalar design properties. URLs, code, blobs, component

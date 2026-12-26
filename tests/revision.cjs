@@ -1,7 +1,59 @@
 const assert=require('node:assert/strict')
 const {withStudio}=require('../scripts/browser.cjs')
 const ok=title=>console.log('✓',title)
+async function scopedReview(page){
+  const report=await page.evaluate(async()=>{
+    const api=Yingye
+    const p={name:'按页诊断',slides:['one','secret-slide','three'].map((id,i)=>({
+      id,type:'canvas',notes:'secret note',
+      layers:[{id:'text-'+id,type:'text',size:46,x:80,y:180,w:500,h:90,text:'Title '+id,
+        font:'YingyeUnavailable2783',...(i===0?{jump:'secret-slide'}:{})}]
+    }))}
+    const raw=JSON.stringify(p)
+    const expected=await api.revision(p),full=await api.review(p)
+    const layoutFn=layout
+    let layouts=0
+    try{
+      layout=(...args)=>{layouts++;return layoutFn(...args)}
+      const pages=[2,0],bundle=api.feedbackBundle(p,{pages})
+      pages.reverse()
+      const zip=await JSZip.loadAsync(await bundle)
+      const calls=layouts
+      const json=await zip.file('inspect.json').async('string')
+      const short=JSON.parse(json),selected=await api.review(p,{pages:[2,0]})
+      const overview=await api.renderOverview(p,{pages:[2,0]})
+      const matches=await zip.file('overview.png').async('base64')===overview.split(',')[1]
+      const fullSize=await zip.file('slides/03.png').async('base64')===(await api.renderSlide(p,2)).split(',')[1]
+      const snapshot=JSON.stringify(p)===raw
+      p.slides[1].layers.push({type:'image',id:'secret-image',src:'data:image/png;base64,AAAA',x:90,y:100,w:80,h:80})
+      const other=await JSZip.loadAsync(await api.feedbackBundle(p,{pages:[0]}))
+      const rejected=[]
+      for(const options of [{pages:[1]},{pages:[2,2]},{pages:[0,3]}]){
+        try{await api.feedbackBundle(p,options);rejected.push(false)}catch{rejected.push(true)}
+      }
+      const old=short.baseRevision
+      const updated=JSON.parse(await other.file('inspect.json').async('string')).baseRevision
+      p.slides[1].layers[1].w=-1
+      const structural=await api.review(p,{pages:[0]})
+      return {calls,matches,fullSize,changed:old===expected&&old!==updated,hidden:/secret/.test(json),
+        substitutes:short.fonts.flatMap(f=>f.substitutions.map(r=>r.index)),jump:short.pages[1].elements[0].hasSlideLink,
+        snapshot,rejected,invalid:structural.errors.length,files:zip.file(/\.png$/).map(f=>f.name).sort(),
+        order:short.pages.map(v=>v.index),exports:short.export.pages.map(v=>v.index),
+        counts:[short.export.total,short.export.text.editable],same:JSON.stringify(selected.pages)===JSON.stringify([full.pages[2],full.pages[0]])}
+    }finally{layout=layoutFn}
+  })
+  assert.equal(report.calls,3)
+  assert.ok(report.matches&&report.fullSize&&report.changed&&report.snapshot&&report.same)
+  assert.ok(report.jump&&!report.hidden&&report.invalid&&report.rejected.every(Boolean))
+  assert.deepEqual(report.substitutes,[0,2])
+  assert.deepEqual(report.order,[2,0])
+  assert.deepEqual(report.exports,[2,0])
+  assert.deepEqual(report.counts,[3,3])
+  assert.deepEqual(report.files,['overview.png','slides/01.png','slides/03.png'])
+  ok('选页反馈每页仅排版一次，截图与指定顺序一致，排除其他页的字体明细与跳转目标，保留整稿计数和版本检查')
+}
 async function test(page){
+  await scopedReview(page)
   const info=await page.evaluate(async()=>{
     const api=Yingye,p=structuredClone(clickStudy)
     p.slides[0].notes='private notes'

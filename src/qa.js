@@ -16,8 +16,11 @@ function nodesOf(page){
   return list
 }
 function inspectLayout(p=project,index=0){
-  const page=pageAt(p,index),policies=objectPolicies(page.layers,p.mode)
-  const elements=nodesOf(page).map(({layer:l,box,parentId,corners})=>({
+  const page=pageAt(p,index)
+  return describeLayout(p,index,page,nodesOf(page),objectPolicies(page.layers,p.mode))
+}
+function describeLayout(p,index,page,nodes,policies){
+  const elements=nodes.map(({layer:l,box,parentId,corners})=>({
     id:l.id,parentId,name:layerTitle(l),type:l.type,box,corners,rotate:l.rotate,
     text:l.text,lines:l.lines,textHeight:l.textHeight,writingMode:l.writingMode,animation:l.animation,animations:l.animations,morph:l.morph,jump:l.jump,href:l.href,
     exportAs:l.exportAs,...policies.get(l.id)
@@ -25,8 +28,11 @@ function inspectLayout(p=project,index=0){
   return {index,id:p.slides[index].id,...(page.interactions?{interactions:structuredClone(page.interactions)}:{}),...(page.sources?{sources:structuredClone(page.sources)}:{}),width:W,height:H,bg:page.bg,elements,issues:[...page.issues],warnings:[...page.warnings]}
 }
 function detectOverflow(p=project,index=0){
+  return overflowProblems(nodesOf(pageAt(p,index)))
+}
+function overflowProblems(nodes){
   const problems=[]
-  for(const {layer:l,box:b,bleed} of nodesOf(pageAt(p,index))){
+  for(const {layer:l,box:b,bleed} of nodes){
     if(!bleed&&(b.x<-.5||b.y<-.5||b.x+b.w>W+.5||b.y+b.h>H+.5)){
       problems.push({id:l.id,type:'bounds',box:b,message:layerTitle(l)+' 超出画布'})
     }
@@ -45,9 +51,9 @@ function intersect(a,b){
 }
 // Look for overlay typography, never for every occurrence of a word. Work
 // within one sibling list so captions elsewhere remain independent.
-function stacksOnPage(scene,index){
+function stacksOnPage(scene,index,nodes=nodesOf(scene)){
   const buckets=new Map(),locked=new Set(),hidden=new Set(),groups=[]
-  for(const {layer:l,parentId,box} of nodesOf(scene)){
+  for(const {layer:l,parentId,box} of nodes){
     if(l.locked||l.master||locked.has(parentId))locked.add(l.id)
     if(!l.opacity||hidden.has(parentId)){hidden.add(l.id);continue}
     if(l.type!=='text'||!l.text.trim()||l.textPath||vertical(l))continue
@@ -85,8 +91,11 @@ function replaceStack(p,index,id,text){
   return applyPatches(p,stack.ids.map(id=>({index,id,changes:{text}})))
 }
 function detectOverlap(p=project,index=0){
+  return overlapProblems(nodesOf(pageAt(p,index)))
+}
+function overlapProblems(nodes){
   const problems=[],boxes=[]
-  for(const {layer:l,matrix} of nodesOf(pageAt(p,index))){
+  for(const {layer:l,matrix} of nodes){
     if(l.allowOverlap||l.opacity===0) continue
     if(l.type==='text'){
       let y=l.valign==='middle'?(l.h-l.textHeight)/2:l.valign==='bottom'?l.h-l.textHeight:0
@@ -127,7 +136,9 @@ function luminance(rgb){
 async function checkContrast(p=project,index=0){
   await prepareFonts(p)
   const page=pageAt(p,index)
-  const images=await readyImages(page.layers)
+  return contrastProblems(page,await readyImages(page.layers))
+}
+function contrastProblems(page,images){
   const canvas=canvasOf(W,H),c=canvas.getContext('2d',{willReadFrequently:true})
   c.fillStyle=page.bg;c.fillRect(0,0,W,H)
   const issues=[]
@@ -191,23 +202,36 @@ async function checkContrast(p=project,index=0){
     if(worst<1) issues.push({id:l.id,type:'contrast',message:layerTitle(l)+' 局部对比度偏低，请复核'})
   }
   for(const l of page.layers) check(l,new DOMMatrix(),1)
+  canvas.width=canvas.height=1
   return issues
 }
-function getEditability(p=project,mode=p.mode||'balanced'){
-  if(!modes.includes(mode)) throw Error('导出模式无效')
-  const pages=p.slides.map((s,i)=>{
-    const page=layout(s,i,p)
-    const objects=[],policies=objectPolicies(page.layers,mode)
-    walk(page.layers,l=>{
-      if(l.type!=='group')objects.push({id:l.id,name:layerTitle(l),type:l.type,...policies.get(l.id)})
-    })
-    return {index:i,objects}
+function editabilityReport(mode){
+  if(!modes.includes(mode))throw Error('导出模式无效')
+  return {mode,pages:[],native:0,approx:0,raster:0,text:{total:0,editable:0},total:0,ratio:1}
+}
+function countEditability(report,page,index,policies,details=true){
+  const objects=[]
+  walk(page.layers,l=>{
+    if(l.type==='group')return
+    const policy=policies.get(l.id)
+    report[policy.kind]++
+    report.total++
+    if(l.type==='text'){
+      report.text.total++
+      if(policy.kind!=='raster'&&!l.pathParts)report.text.editable++
+    }
+    if(details)objects.push({id:l.id,name:layerTitle(l),type:l.type,...policy})
   })
-  const objects=pages.flatMap(s=>s.objects)
-  const counts={native:0,approx:0,raster:0}
-  for(const l of objects) counts[l.kind]++
-  const text=objects.filter(o=>o.type==='text')
-  return {mode,pages,...counts,text:{total:text.length,editable:text.filter(o=>o.kind!=='raster').length},total:objects.length,ratio:objects.length?counts.native/objects.length:1}
+  if(details)report.pages.push({index,objects})
+  if(report.total)report.ratio=report.native/report.total
+}
+function getEditability(p=project,mode=p.mode||'balanced',scenes){
+  const report=editabilityReport(mode)
+  for(const [i,s] of p.slides.entries()){
+    const page=scenes?.get(i)??layout(s,i,p)
+    countEditability(report,page,i,objectPolicies(page.layers,mode))
+  }
+  return report
 }
 async function renderSlide(p=project,index=0,options={}){
   await prepareFonts(p)
@@ -215,7 +239,14 @@ async function renderSlide(p=project,index=0,options={}){
 }
 async function renderOverview(p=project,options={}){
   await prepareFonts(p)
-  const indices=pageNumbers(p,options.pages)
+  const indices=pageNumbers(p,options.pages),sheet=overviewSheet(indices,options)
+  for(const [i,index] of indices.entries()){
+    const frame=await renderPage(pageAt(p,index),sheet.width)
+    sheet.add(i,frame)
+  }
+  return sheet.finish()
+}
+function overviewSheet(indices,options={}){
   const cols=Math.min(indices.length,clamp(Math.round(options.columns||3),1,8))
   const width=Math.round(clamp(options.width||420,120,1280)),height=Math.round(width*H/W)
   const gap=16,rows=Math.ceil(indices.length/cols)
@@ -224,13 +255,13 @@ async function renderOverview(p=project,options={}){
   const canvas=canvasOf(cw,ch),c=canvas.getContext('2d')
   c.fillStyle='#EBEDF2';c.fillRect(0,0,cw,ch)
   c.font='bold 14px sans-serif';c.fillStyle='#565A6A'
-  for(const [i,index] of indices.entries()){
+  function add(i,frame){
     const x=gap+i%cols*(width+gap),y=gap+Math.floor(i/cols)*(height+gap+26)
-    const frame=await renderPage(pageAt(p,index),width)
     c.drawImage(frame,x,y,width,height)
-    c.fillText(String(index+1).padStart(2,'0'),x,y+height+19)
+    c.fillText(String(indices[i]+1).padStart(2,'0'),x,y+height+19)
+    frame.width=frame.height=1
   }
-  return canvas.toDataURL('image/png')
+  return {width,add,finish:()=>canvas.toDataURL('image/png')}
 }
 // Match by page coordinates. A bounding box is a lead for inspection,
 // not a causal attribution. Overlapping boxes can count the same pixel.
@@ -429,52 +460,79 @@ function applyOne(p,{index,id,changes}){
   }
   if(Object.hasOwn(changes,'text')&&!changes.runs) delete l.runs
 }
-async function reviewProject(p=project){
+// Keep validation and counts deck-wide, but only inspect pixels and produce
+// font/object details for the requested pages. The same compiled scene drives
+// contrast checks, overview, full-size screenshots and the AI patch targets.
+async function reviewPages(p,indices,render){
   await prepareFonts(p)
-  const errors=inspect(p)
-  if(errors.length) return {errors}
-  const pages=[]
-  for(let i=0;i<p.slides.length;i++){
-    const item=inspectLayout(p,i)
-    const problems=[...detectOverflow(p,i),...detectOverlap(p,i),...await checkContrast(p,i)]
-    const stacks=textStacks(p,i)
+  const errors=inspectHeader(p)
+  if(errors.length)return {errors}
+  const selected=new Set(indices),ids=new Set(),scenes=new Map(),rules=new Map()
+  const summary=editabilityReport(p.mode??'balanced')
+  for(const [index,slide] of p.slides.entries()){
+    let scene
+    const issues=inspectSlide(p,slide,index,ids,page=>{scene=page})
+    errors.push(...issues)
+    if(errors.length)continue
+    const policies=objectPolicies(scene.layers,summary.mode)
+    if(selected.has(index)){
+      scenes.set(index,scene)
+      rules.set(index,policies)
+    }else countEditability(summary,scene,index,policies,false)
+  }
+  if(errors.length)return {errors}
+  const fonts=await fontReport(p,scenes),pages=[],pool=new Map()
+  for(const index of indices){
+    const scene=scenes.get(index),policies=rules.get(index)
+    const images=await readyImages(scene.layers,pool)
+    const nodes=nodesOf(scene),item=describeLayout(p,index,scene,nodes,policies)
+    countEditability(summary,scene,index,policies)
+    const problems=[...overflowProblems(nodes),...overlapProblems(nodes),...contrastProblems(scene,images)]
+    const stacks=stacksOnPage(scene,index,nodes)
     for(const v of problems){
       const ids=v.ids||[v.id]
       const stack=stacks.find(s=>ids.every(id=>s.ids.includes(id)))
       if(stack)v.stack=stack.ids
     }
+    if(render)render(item,scene,nodes,images,pages.length)
     pages.push({...item,problems,stacks})
+    scenes.delete(index)
+    rules.delete(index)
   }
-  return {errors,pages,fonts:await fontReport(p),export:getEditability(p)}
+  if(indices.length!==p.slides.length)summary.scope='wholeProjectCounts'
+  return {errors,pages,fonts,export:summary}
+}
+async function reviewProject(input=project,options={}){
+  const p=copyTree(withProjectIds(input))
+  return reviewPages(p,pageNumbers(p,options.pages))
 }
 async function feedbackBundle(input=project,options={}){
-  const original=copyTree(input)
-  const indices=pageNumbers(original,options.pages)
-  const p=prepareProject(original)
-  const result=await reviewProject(p)
-  if(result.errors.length) throw Error(result.errors.join('\n'))
+  const p=namedProject(input)
+  const indices=pageNumbers(p,options.pages),sheet=overviewSheet(indices)
+  const included=new Set(indices.map(i=>p.slides[i].id))
   const zip=new JSZip()
   const put=(name,url)=>zip.file(name,url.split(',')[1],{base64:true})
-  result.baseRevision=await contentId(original)
-  result.pages=indices.map(i=>result.pages[i])
-  result.export.pages=indices.map(i=>result.export.pages[i])
-  result.export.scope='wholeProjectCounts'
-  result.fonts=result.fonts.map(f=>({...f,pages:f.pages.filter(i=>indices.includes(i))})).filter(f=>f.pages.length)
-  put('overview.png',await renderOverview(p,{pages:indices}))
-  for(const page of result.pages){
+  const result=await reviewPages(p,indices,(page,scene,nodes,images,position)=>{
     const index=page.index
-    put('slides/'+String(index+1).padStart(2,'0')+'.png',await renderSlide(p,index))
-    const scene=pageAt(p,index),locks=revisionLocks(p,index,scene)
-    const layers=new Map(nodesOf(scene).map(n=>[n.layer.id,n.layer]))
+    sheet.add(position,paintPage(canvasOf(sheet.width,sheet.width*H/W),scene,images))
+    const frame=paintPage(canvasOf(W,H),scene,images)
+    put('slides/'+String(index+1).padStart(2,'0')+'.png',frame.toDataURL('image/png'))
+    frame.width=frame.height=1
+    const locks=revisionLocks(p,index,scene,nodes)
     page.requiresConversion=p.slides[index].type!=='canvas'
-    for(const object of page.elements){
-      const l=layers.get(object.id)
+    for(const [i,object] of page.elements.entries()){
+      const l=nodes[i].layer
       if(object.href){delete object.href;object.hasExternalLink=true}
+      if(object.jump&&!included.has(object.jump)){delete object.jump;object.hasSlideLink=true}
       object.properties=feedbackProperties(l)
       object.protectedReason=locks.get(l.id)
       object.allowedChanges=locks.has(l.id)||!['text','rect','ellipse','path','image'].includes(l.type)?[]:revisionFields
     }
-  }
+  })
+  if(result.errors.length)throw Error(result.errors.join('\n'))
+  result.baseRevision=await snapshotId({theme:'pine',...p})
+  result.export.scope='wholeProjectCounts'
+  put('overview.png',sheet.finish())
   zip.file('inspect.json',JSON.stringify(result,null,2))
   zip.file('AI.txt',[
     '请阅读 overview.png、各页预览和 inspect.json，检查视觉和可读性。保留事实与风格。',
@@ -495,6 +553,6 @@ window.Yingye=Object.freeze({
   version:3,capabilities,prepareProject,planExport,verifyExport,auditRoundTrip,revision:contentId,fontReport,inspectDesign,updateDesign,planStates,expandStates,parseData,parseDataset,previewData,refreshData,applyDataPreview,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:p=>inspect(withProjectIds(p)),warnings:p=>warningsFor(withProjectIds(p)),parse:parseProject,parseSVG:importSVG,importPptx,
   preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,exportInteractive,exportOfficeBundle,
   inspectLayout:(p=project,i)=>inspectLayout(withProjectIds(p),i),renderSlide,renderOverview,motionPlan:motionSummary,motionGraph,createTimeline,renderFrame,exportMovie,exportCaptions,detectOverlap,detectOverflow,checkContrast,
-  compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,applyRevision,previewRevision,suggestLayout,refineLayout,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
+  compareDeck,refineExport,getEditability:(p=project,m)=>getEditability(withProjectIds(p),m),textStacks,replaceStack,patchElement,applyPatches,applyRevision,previewRevision,suggestLayout,refineLayout,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
   toCanvas:(input,index)=>{const p=withProjectIds(input);return asCanvas(p.slides[index],index,p)}
 })

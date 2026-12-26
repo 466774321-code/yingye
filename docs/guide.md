@@ -339,7 +339,7 @@ HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在
 </article>
 ~~~
 
-「AI 设计 → 导出反馈包」可选全部页或仅本页。ZIP 含总览、逐页预览、对象属性、可改字段和诊断。浏览器接口 `Yingye.feedbackBundle(p, {pages:[0,2]})` 可只导出第 1、3 页。包中保留所选页的画面、文本和标识，以及全稿的可编辑性计数。网页源码、外链地址、讲稿、字体文件和原始素材不作为属性传递。分享前仍请检查截图和文字。
+「AI 设计 → 导出反馈包」可选全部页或仅本页。ZIP 含总览、逐页预览、对象属性、可改字段和诊断。浏览器接口 `Yingye.feedbackBundle(p, {pages:[0,2]})` 可只导出第 1、3 页。包中保留所选页的画面、文本、对象标识和字体替代明细，以及全稿的可编辑性计数。指向未选页面的链接只标记为有跳转。只对选中页解码图片和做视觉诊断，工程结构和版本检查仍覆盖全稿。网页源码、外链地址、讲稿、字体文件和原始素材不作为属性传递。分享前仍请检查截图和文字。
 
 AI 应从 `inspect.json` 原样复制 `baseRevision` 和页面、对象的标识，返回以下格式。把 JSON 粘贴到「AI 设计 → 局部修改」，先看原稿与候选稿，再确认是否应用。坐标相对父组合，单位为像素。一次应用可整体撤销。
 
@@ -554,7 +554,7 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | parse、parseSVG、importPptx | 工程或解析结果，importPptx 异步返回 project 和 warnings |
 | validate、warnings、inspectLayout | 校验问题、警告、实际对象边界和类型 |
 | detectOverflow、detectOverlap、checkContrast | 越界、文字相交及对比度提示，最后一项为异步 |
-| getEditability、review | 导出方式统计与异步整套诊断 |
+| getEditability、review(p, {pages:[2,0]}) | 导出方式统计与异步诊断。可按指定顺序只检查部分页面，序号从 0 开始。不传第二个参数检查整稿。沿路径排字可逐字修改，不计入可整段编辑的文字 |
 | renderSlide、renderOverview | 异步 PNG Data URL |
 | compareExport(p, index, actual) | 传入外部播放器实际渲染的 16∶9 PNG 或 JPEG Data URL，异步返回差异图、平均误差和改变比例 |
 | patchElement、applyPatches | 返回修改后的新工程，调用 preview 可应用到编辑器 |

@@ -129,11 +129,11 @@ function inspectSlide(p,s,i,ids,capture){
   })
   return issues.map(msg=>prefix+msg)
 }
-function inspect(p){
+function inspect(p,capture){
   const errors=inspectHeader(p)
   if(errors.length)return errors
   const ids=new Set()
-  return p.slides.flatMap((s,i)=>inspectSlide(p,s,i,ids))
+  return p.slides.flatMap((s,i)=>inspectSlide(p,s,i,ids,capture?page=>capture(page,i):undefined))
 }
 function ensureValid(p){
   const errors=inspect(p)
