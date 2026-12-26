@@ -46,28 +46,64 @@ function motionPhase(a,fraction){
 function repeatXML(a){
   return (a.repeat>1?' repeatCount="'+a.repeat*1000+'"':'')+(a.autoReverse?' autoRev="1"':'')
 }
+function checkMotionRefs(ordered){
+  const names=new Map(),closed=new Set()
+  for(const item of ordered){
+    const {effect:a,layer}=item
+    if(a.key!==undefined){
+      if(!triggerKey(a.key)||names.has(a.key))throw Error('动效名称无效或重复 '+a.key+' · '+layer.id)
+      names.set(a.key,item)
+    }
+    if(a.at!==undefined&&(!Number.isSafeInteger(a.at)||a.at<0||a.at>2147483647||a.delay||a.relativeTo!==undefined))
+      throw Error('at 是本步骤的起点毫秒数，不能同时设置延迟或依赖 '+layer.id)
+    if(a.relativeTo!==undefined&&(!triggerKey(a.relativeTo)||!['with','after'].includes(a.trigger)))
+      throw Error('相对动效需要 with 或 after 以及参照名称 '+layer.id)
+  }
+  for(const item of ordered){
+    let curr=item
+    const visiting=new Set()
+    while(curr&&!closed.has(curr)){
+      if(visiting.has(curr))throw Error('动效循环依赖 '+[...visiting,curr].map(i=>i.effect.key||i.layer.id).join(' → '))
+      visiting.add(curr)
+      const ref=curr.effect.relativeTo
+      if(ref===undefined)break
+      if(!names.has(ref))throw Error('找不到参照动效 '+ref+' · '+curr.layer.id)
+      curr=names.get(ref)
+    }
+    for(const value of visiting)closed.add(value)
+  }
+  return names
+}
 function timeline(page){
   const cues=new Map(),ordered=motionList(page.layers)
+  const names=checkMotionRefs(ordered)
   let step=0,time=0,start=0
   for(const item of ordered){
     const {layer:l,effect:a}=item
     const click=!a.trigger||a.trigger==='click'
     if(click){step++;time=start=0}
-    start=(a.trigger==='after'?time:start)+Math.round(a.delay||0)
+    const ref=names.get(a.relativeTo)
+    if(ref&&ref.step===undefined)throw Error('参照动效应排在当前动效之前 '+a.relativeTo+' · '+l.id)
+    if(ref&&ref.step!==step)throw Error('不能跨单击步骤引用动效 '+a.relativeTo+' · '+l.id)
+    const base=a.trigger==='after'?(ref?.end??time):(ref?.start??start)
+    start=a.at??base+Math.round(a.delay||0)
     const duration=effectDuration(a)
     const end=start+duration
+    if(end>2147483647)throw Error('动效结束时间超出范围 '+l.id)
     Object.assign(item,{step,start,end,duration,click})
     if(!cues.has(l.id)) cues.set(l.id,[])
     cues.get(l.id).push(item)
     time=Math.max(time,end)
   }
+  for(const items of cues.values())items.sort((a,b)=>a.step-b.step||a.start-b.start)
   return {cues,ordered,steps:step}
 }
 function motionSummary(p,index=0){
   const page=pageAt(p,index)
   if(page.issues.length) throw Error(page.issues.join('\n'))
   return timeline(page).ordered.map(({layer:l,effect,index,step,start,end})=>({
-    id:l.id,name:layerTitle(l),index,step,start,end,...(['wipe','wipeOut'].includes(effect.type)?{direction:directionOf(effect)}:{}),repeat:effect.repeat??1,autoReverse:!!effect.autoReverse,type:effect.type,trigger:effect.trigger||'click',easing:effect.easing||'linear'
+    id:l.id,name:layerTitle(l),index,step,start,end,
+    ...(effect.key?{key:effect.key}:{}),...(effect.relativeTo?{relativeTo:effect.relativeTo}:{}),...(effect.at!=null?{at:effect.at}:{}),...(['wipe','wipeOut'].includes(effect.type)?{direction:directionOf(effect)}:{}),repeat:effect.repeat??1,autoReverse:!!effect.autoReverse,type:effect.type,trigger:effect.trigger||'click',easing:effect.easing||'linear'
   }))
 }
 function easedTime(t,easing){
@@ -221,4 +257,77 @@ function timingXML(layers,ids,interactions=[]){
   const playback=media.map(m=>'<p:'+m.type+'><p:cMediaNode vol="'+pct(m.volume)+'"><p:cTn id="'+next()+'" fill="hold" display="0">'+when('indefinite')+'</p:cTn>'+target(m.id)+'</p:cMediaNode></p:'+m.type+'>').join('')
   return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'+
     main+triggers+playback+'</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>'
+}
+
+// PowerPoint stores each effect's actual start, relative to its click step.
+// Restore authoring dependencies only if the native schedule still agrees.
+function scheduleShape({layer,step,start,end,effect:a}){
+  return [layer.id,a.type,a.trigger||'click',step,start,end]
+}
+function labelSchedule(marker,layers){
+  const {ordered}=timeline({layers})
+  if(!ordered.some(({effect:a})=>a.key||a.relativeTo||a.at!==undefined))return
+  const record=ordered.map(item=>{
+    const a=item.effect
+    return [scheduleShape(item),a.key??null,a.relativeTo??null,a.at??null,Math.round(a.delay||0)]
+  })
+  const data=JSON.stringify(record)
+  if(data.length>1024*1024)throw Error('动效依赖表过大，请减少单页的命名动效')
+  marker.setAttribute('schedule',data)
+}
+function readSchedule(marker,layers,warn){
+  const raw=attr(marker,'schedule')
+  if(!raw)return
+  try{
+    if(raw.length>1024*1024)throw Error()
+    const rows=JSON.parse(raw),copy=copyTree(layers),items=timeline({layers:copy}).ordered
+    if(!Array.isArray(rows)||items.length!==rows.length)throw Error()
+    const same=(item,i)=>JSON.stringify(scheduleShape(item))===JSON.stringify(rows[i][0])
+    if(!items.every(same))throw Error()
+    for(const [i,item] of items.entries()){
+      const [,name,ref,at,delay]=rows[i],a=item.effect
+      if(!Number.isSafeInteger(delay)||delay<0)throw Error()
+      delete a.at;delete a.delay
+      if(name!==null)a.key=name
+      if(ref!==null)a.relativeTo=ref
+      if(at!==null)a.at=at
+      if(delay)a.delay=delay
+    }
+    if(!timeline({layers:copy}).ordered.every(same))throw Error()
+    const actual=motionList(layers)
+    for(const [i,{effect}] of actual.entries()){
+      delete effect.at;delete effect.delay
+      Object.assign(effect,items[i].effect)
+    }
+  }catch{warn('主动画顺序或时间已改变，沿用文件中的实际时间，未恢复旧参照关系。')}
+}
+function motionGraph(input=project,index=0){
+  const p=prepareProject(input),s=p.slides[index],scene=pageAt(p,index)
+  const schedule=timeline(scene)
+  const batches=Array.from({length:schedule.steps+1},(_,step)=>({step,duration:0,starts:new Map(),marks:new Set([0])}))
+  for(const item of schedule.ordered){
+    const b=batches[item.step]
+    b.duration=Math.max(b.duration,item.end)
+    b.marks.add(item.start);b.marks.add(item.end)
+    if(!b.starts.has(item.start))b.starts.set(item.start,[])
+    b.starts.get(item.start).push({objectId:item.layer.id,index:item.index,type:item.effect.type,end:item.end,
+      ...(item.effect.key?{key:item.effect.key}:{}),...(item.effect.relativeTo?{relativeTo:item.effect.relativeTo}:{})})
+  }
+  const steps=batches.map(b=>({step:b.step,duration:b.duration,frames:[...b.marks].sort((a,b)=>a-b),
+    groups:[...b.starts].sort(([a],[b])=>a-b).map(([at,items])=>({at,items}))}))
+  const morph=[]
+  if(index>0&&s.transition==='morph'){
+    function pairs(page){
+      const map=new Map()
+      walk(page.layers,(l,parent)=>{if(l.morph)map.set(l.morph,{id:l.id,type:l.type,nested:!!parent})})
+      return map
+    }
+    const from=pairs(pageAt(p,index-1)),to=pairs(scene)
+    for(const key of new Set([...from.keys(),...to.keys()])){
+      const a=from.get(key),b=to.get(key)
+      const status=!a?'enter':!b?'exit':a.type!==b.type?'typeMismatch':a.nested||b.nested?'nested':'matched'
+      morph.push({key,fromId:a?.id??null,toId:b?.id??null,status})
+    }
+  }
+  return {version:1,slideId:s.id,stepCount:schedule.steps,steps,morph,host:'HOST_NOT_RUN'}
 }

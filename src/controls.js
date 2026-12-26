@@ -774,9 +774,15 @@ function motionPanel(s){
       select.onchange=()=>{motionFocus={id:t.id,index:Number(select.value)};edit();markSelection()}
     }
     field(ed,'动画效果','select',a?.type||'none',v=>{
-      if(v==='none') effects.splice(index,1)
-      else effects[index]={duration:a?.duration??500,trigger:a?.trigger||'click',delay:a?.delay,order:a?.order,type:v}
-      storeEffects(t,effects)
+      editMotionDraft(s,t.id,index,({layer,effects})=>{
+        if(v==='none')effects.splice(index,1)
+        else{
+          const next={duration:a?.duration??500,trigger:a?.trigger||'click',type:v}
+          for(const k of ['delay','order','key','relativeTo','at','easing'])if(a?.[k]!==undefined)next[k]=a[k]
+          effects[index]=next
+        }
+        storeEffects(layer,effects)
+      })
     },{values:{none:a?'移除此效果':'无',...motionLabels},rebuild:true})
     if(a){
       if(a.type==='scale') numeric(ed,'缩放倍数',a,'factor',a.factor??1.3,.01,100)
@@ -809,9 +815,7 @@ function motionPanel(s){
         }
         a.path=parts.map(c=>c.join(' ')).join(' ')
       }),'full ghost')
-      selectControl(ed,'开始',a,'trigger',{click:'单击时',with:'与上一项同时',after:'上一项之后'},'click')
-      numeric(ed,'持续时间（毫秒）',a,'duration',a.duration||500,1,3600000)
-      numeric(ed,'延迟（毫秒）',a,'delay',a.delay||0,0,3600000)
+      motionClockControls(s,t,index,a)
       if(!['hide','appear'].includes(a.type)) selectControl(ed,'速度曲线',a,'easing',easingLabels,'linear')
       if(repeatable(a.type)){
         const loop=row()
@@ -844,7 +848,7 @@ function motionPanel(s){
         motionFocus={id:l.id,index}
         choose(l.id)
       },selected?'active':'ghost')
-      const label=(step?'单击 '+step:'自动')+' · '+motionLabels[effect.type]+' · '+start+' ms'
+      const label=(step?'单击 '+step:'自动')+' · '+motionLabels[effect.type]+' · '+start+'–'+(start+effectDuration(effect))+' ms'+(effect.relativeTo?' · 参照 '+effect.relativeTo:'')
       node('small',b,label)
       b.title=layerTitle(l)+' '+label
       if(!item) return
@@ -852,9 +856,11 @@ function motionPanel(s){
       for(const v of [-1,1]){
         const title=(v===-1?'前移':'后移')+'动画 '+(i+1)
         const btn=action(r,'',()=>mutate(()=>{
-          const other=list[pos+v]
-          list[pos]=other;list[pos+v]=item
-          list.forEach((obj,i)=>obj.effect.order=i)
+          editMotionDraft(s,l.id,index,({list})=>{
+            const other=list[pos+v]
+            list[pos+v]=list[pos];list[pos]=other
+            list.forEach((obj,i)=>obj.effect.order=i)
+          })
           motionFocus={id:l.id,index}
         }))
         btn.append(icon(v===-1?'up':'down'));btn.disabled=!list[pos+v]

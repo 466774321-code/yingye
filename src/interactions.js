@@ -57,6 +57,7 @@ function interactionErrors(page,actions,mode){
   return [...new Set(errors)]
 }
 function withInteractions(page,s,p){
+  if(!page.issues.length)timeline(page)
   if(s.interactions===undefined)return page
   page={...page,layers:retainClickObjects(page.layers,s.interactions)}
   const errors=interactionErrors(page,s.interactions,p.mode)

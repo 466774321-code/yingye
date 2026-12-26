@@ -528,7 +528,7 @@ async function finishNative(blob,p,pages,office){
         return marker
       }
       if(s.title)desc(doc,'cSld').setAttribute('name',s.title)
-      if(s.id)extend(doc.documentElement,'page',s.id,mainP,'p')
+      if(s.id)labelSchedule(extend(doc.documentElement,'page',s.id,mainP,'p'),layers)
       const keys=new Map(Array.from(ids,([id,number])=>[String(number),id]))
       const triggerIds=new Map((s.interactions||[]).map(a=>[a.on.sourceId,a.id]))
       const paths=new Map(),pending=[],flows=[],textFrames=new Map(),pictures=new Map()

@@ -19,6 +19,7 @@ function capabilities(target='pptx'){
   return {version:1,target,targets:{...deliveryNames},abilities:{...abilityNames},size:{width:W,height:H,unit:'px'},timeUnit:'ms',
     modes:[...modes],native,web,dependencies:target==='officeBundle'?['PowerPoint','contentAddIn','HTTPS player','Office.js']:[],
     objectClicks:native?'experimental':target==='interactiveHtml'?'once':target==='video'?'recorded':'static',host:'HOST_NOT_RUN',
+    timing:{stepUnit:'ms',anchors:['with','after'],absoluteStart:'at',scope:'sameStep'},
     mainSequence:native||['video','interactiveHtml'].includes(target)?Object.keys(motionLabels):[],
     statePages:{method:'jump',maxStates:maxPageStates,requiresPreview:true},dataBindings:Object.keys(bindingKinds),
     interactions:structuredClone(interactionSchema),limits:{webPackageBytes:24*1024*1024,localModules:256,moduleDepth:64}}

@@ -28,6 +28,26 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 
 [案例目录](../examples/) 只保留最终 PPTX。用 PowerPoint 打开放映，或用映页的「文件 → 打开 JSON 或 PPTX」导入后试改。建议另存工程，保留下载的原稿。
 
+### 按指定动画开始或结束
+
+在「动效」选中一个对象，填写动效名称。给后一个对象选择「同时开始」或「结束之后」，再从「时间参照」里选择要跟随的效果。未命名的参照项会自动分配名称。没有指定参照时沿用原规则，`with` 跟随紧邻上一项的起点，`after` 等本步此前全部动画结束。
+
+~~~html
+<article>
+  <p data-id="lead" data-enter="move" data-dx="300" data-duration="1200"
+     data-trigger="with" data-motion-key="travel">长动画</p>
+  <p data-id="short" data-enter="fade" data-duration="240"
+     data-trigger="with" data-relative-to="travel" data-motion-key="blink">短动画</p>
+  <p data-id="next" data-enter="rise" data-duration="400"
+     data-trigger="after" data-relative-to="blink" data-delay="60">300 毫秒时出现</p>
+</article>
+~~~
+
+- JSON 的每个 `animation` 或 `animations` 条目可用 `key` 命名，`relativeTo` 引用同一步中排序更早的效果。每个 `click` 开始一个新步骤。不能跨步骤、循环、同名或向前引用尚未排到的效果。组件内的名称按实例隔离。
+- 在步骤内直接定位可用 `at` 或 HTML 的 `data-start-at`，单位为毫秒，不与 `relativeTo` 或非零 `delay` 同用。`after` 计算参照时包含所有重复和往返行程。
+- `Yingye.motionPlan(p, index)` 列出实际起止时间。`Yingye.motionGraph(p, index)` 按单击步骤给出同时开始的对象、起止关键时刻和跨页匹配。Morph 只把前后同名同类的顶层对象列为 `matched`，类型不同、嵌套、单侧出现都会单列。
+- 实际延迟写入 PPTX 原生时间节点。映页只有在核对顺序、对象与时间完全一致时才恢复工程里的依赖。外部修改后以文件实际时间为准，必要时提示丢失旧参照关系。
+
 ### 动效与伪动画
 
 打开[《午夜特快》](../examples/Midnight.pptx)，查看第 3 页的「动效 → 播放顺序」。同一对象可追加多条效果。先选运动路径，再拖动画布上的绿色起点与橙色终点。自定义路径以对象中心为原点，M-200 0 L0 0 表示从左移入原位置。可交换路径起止点、设置单程时间、循环次数、往返与缓动。前移或后移播放顺序不改变图层上下关系。

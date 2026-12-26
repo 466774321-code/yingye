@@ -227,7 +227,7 @@ function webLayout(s,p={}){
       if(src.id) el.id=src.id
       if(src.hasAttribute('class')) el.setAttribute('class',src.getAttribute('class'))
       safeDeclarations(src.style,el.style,warn)
-      for(const key of ['name','id','model','group','morph','jump','href','enter','trigger','duration','delay','dx','dy','degrees','direction','bleed','path','wordArt','textPath','warp','exportAs','pictureFill','effects','easing','factor','repeat','reverse','chart','legend','legendPosition','labels','percent','axis','palette','min','max','step','decimals','xMin','xMax','xStep','pointSize','tableStyle'])
+      for(const key of ['name','id','model','group','morph','jump','href','enter','trigger','duration','delay','motionKey','relativeTo','startAt','dx','dy','degrees','direction','bleed','path','wordArt','textPath','warp','exportAs','pictureFill','effects','easing','factor','repeat','reverse','chart','legend','legendPosition','labels','percent','axis','palette','min','max','step','decimals','xMin','xMax','xStep','pointSize','tableStyle'])
         if(Object.hasOwn(src.dataset,key)) el.dataset[key]=src.dataset[key]
       if(src.tagName==='IMG'){
         const key=src.getAttribute('src')
@@ -287,7 +287,7 @@ function webLayout(s,p={}){
       const id=d.id||path
       const meta={id,name:d.name||d.group||undefined,morph:d.morph,jump:d.jump,href:d.href,bleed:d.bleed!=null}
       if(d.exportAs)meta.exportAs=d.exportAs
-      if(d.enter) meta.animation={type:d.enter,trigger:d.trigger,duration:+d.duration||500,delay:+d.delay||0,
+      if(d.enter) meta.animation={type:d.enter,trigger:d.trigger,key:d.motionKey,relativeTo:d.relativeTo,at:d.startAt==null?undefined:Number(d.startAt),duration:+d.duration||500,delay:+d.delay||0,
         dx:d.dx==null?undefined:Number(d.dx),dy:d.dy==null?undefined:Number(d.dy),degrees:d.degrees==null?undefined:Number(d.degrees),path:d.path}
       if(d.effects){
         try{meta.animations=JSON.parse(d.effects)}

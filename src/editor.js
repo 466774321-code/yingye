@@ -130,6 +130,7 @@ function shiftLayer(delta){
 function removeLayers(){
   const refs=selectedRefs().filter(r=>!r.l.locked)
   if(!refs.length) return
+  if(motionReferenceInUse(refs.map(r=>r.l)))return notify('此对象有动效被其他对象引用，请先更改参照')
   if(bindingsFor(slideNow(),refs.map(r=>r.l)).length)return notify('请先解除数据绑定，再删除对象')
   if(usedInInteraction(slideNow(),refs.map(r=>r.l)))return notify('请先在动效面板移除关联的对象交互，再删除对象')
   mutate(()=>{
@@ -142,8 +143,14 @@ function duplicateLayers(){
   if(!refs.length) return
   const remap=new Map()
   const layers=newLayers(refs[0].list.filter(l=>chosen.includes(l.id)),remap)
+  refreshMotionCopies(layers,remap)
   const actions=copiedInteractions(slideNow().interactions,remap)
   for(const l of layers){l.x+=16;l.y+=16;l.locked=false}
+  const draft=copyTree(slideNow())
+  const parent=refs[0].parent?byId(draft.layers,refs[0].parent.id).children:draft.layers
+  parent.push(...layers)
+  const checked=layout(draft,current,project)
+  if(checked.issues.length)return notify(checked.issues[0])
   mutate(()=>{
     copyBindings(project,slideNow().id,slideNow().id,remap)
     refs[0].list.push(...layers)

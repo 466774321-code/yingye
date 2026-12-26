@@ -91,6 +91,10 @@ function resolveDesign(layers,p,prefix='',options={}){
         }
       }
       for(const key of ['id','from','to'])if(base&&l[key])l[key]=base+l[key]
+      if(base&&layerEffects(l).some(a=>a?.key||a?.relativeTo)){
+        const scoped=layerEffects(l).map(a=>({...a,...(a?.key?{key:base+a.key}:{}),...(a?.relativeTo?{relativeTo:base+a.relativeTo}:{})}))
+        storeEffects(l,scoped)
+      }
       for(const [key,value] of Object.entries(l)){
         if(literalFields.has(key)||typeof value!=='string'||!value.startsWith('$'))continue
         const tokens=origin?[]:null

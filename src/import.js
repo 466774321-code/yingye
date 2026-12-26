@@ -373,6 +373,7 @@ async function importPptx(file){
         const start=Number.isFinite(offset)?offset:0
         const delay=start-(effect.trigger==='after'?groupEnd:effect.trigger==='with'?lastStart:0)
         if(delay>0) effect.delay=delay
+        else if(delay<0&&Number.isSafeInteger(start)&&start>=0)effect.at=start
         lastStart=start
         groupEnd=Math.max(groupEnd,start+effectDuration(effect))
         effect.order=order++
@@ -558,6 +559,7 @@ async function importPptx(file){
     }
     if(masterInherited.size&&slides.length===0)compactLinks(master,undefined,masterInherited)
     if(inherited.size)compactLinks(layers)
+    readSchedule(page.getElementsByTagNameNS(yyNS,'page')[0],layers,warn)
     const interactions=readObjectTriggers(page,layers,localKeys,warn)
     const notesPath=[...rels.values()].find(r=>r.kind==='notesSlide')?.file
     let notes=''

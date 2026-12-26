@@ -45,6 +45,8 @@ function auditContent(before,after,plan,add){
         ['wipe','push'].includes(slide.transition)&&directionOf(slide)!==directionOf(current)))report('TRANSITION_CHANGED','换页时间或转场设置发生变化')
     if(!equal(comparableClicks(scene),comparableClicks(next)))report('CLICKS_CHANGED','单击对象的触发关系或时序发生变化')
     if(!equal(comparableMain(scene),comparableMain(next)))report('MOTION_CHANGED','主动画的时序、路径或目标发生变化')
+    const refs=page=>timeline(page).ordered.filter(v=>v.effect.key||v.effect.relativeTo).map(v=>[v.layer.id,v.effect.key,v.effect.relativeTo])
+    if(!equal(refs(scene),refs(next)))report('MOTION_REFS_CHANGED','主动画的命名或依赖已改变，实际时序另行核对',undefined,'warning')
     totals.clicks+=scene.interactions?.length||0
     for(const {layer:l,parentId,box} of nodesOf(scene)){
       const id=l.id,want=policies.get(id)

@@ -322,7 +322,7 @@ function childrenMatrix(l,parent=new DOMMatrix()){
 }
 function compileLayers(input,projectData={},dest={}){
   const warnings=dest.warnings??=[],issues=dest.issues??=[]
-  const ids=new Set(),morph=new Set()
+  const ids=new Set(),morph=new Map()
   function compile(raw,label,depth){
     if(depth>32) throw Error('组合嵌套超过 32 层')
     if(!raw||!Object.hasOwn(typeNames,raw.type)) throw Error('不支持此图层类型')
@@ -338,8 +338,8 @@ function compileLayers(input,projectData={},dest={}){
       if(!l.href)throw Error('资料链接应为不带账号的完整 HTTPS 网址')
     }
     if(l.morph){
-      if(morph.has(l.morph)) throw Error('同一页的平滑切换名称不能重复')
-      morph.add(l.morph)
+      if(morph.has(l.morph)) throw Error('同一页的平滑切换名称不能重复 '+l.morph+' · '+morph.get(l.morph)+' 和 '+l.id)
+      morph.set(l.morph,l.id)
     }
     if(![l.x,l.y,l.w,l.h,l.rotate].every(Number.isFinite)||l.w<=0||l.h<=0) throw Error('请检查位置、尺寸及旋转角度')
     if(l.matrix&&(!Array.isArray(l.matrix)||![6,16].includes(l.matrix.length)||!l.matrix.every(Number.isFinite))) throw Error('变换矩阵有误')
