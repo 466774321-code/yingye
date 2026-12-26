@@ -258,7 +258,9 @@ function stackEditor(t){
 }
 function editText(t){
   stackEditor(t)
-  if(t.runs){
+  if(dataBinding(slideNow(),t.id)){
+    field(ed,'联动文字','textarea',t.text,null).readOnly=true
+  }else if(t.runs){
     field(ed,'富文本片段','textarea',JSON.stringify(t.runs,null,2),v=>{
       try{
         const r=JSON.parse(v)
@@ -302,14 +304,15 @@ function editText(t){
 }
 function editData(t){
   const chart=t.type==='chart',view=byId(activePage.layers,t.id)||t
-  if(chart){
+  const bound=dataBinding(slideNow(),t.id)
+  if(chart&&!bound){
     field(ed,'图表类型','select',t.chartType||'bar',v=>{
       const data=t.data.map(([x,...y])=>[v==='scatter'&&String(x).trim()?Number(x):String(x),...y])
       if(v==='scatter'&&data.some(d=>!Number.isFinite(d[0])))throw Error('切换为散点图前，请将数据第一列改为数字')
       validateChart({...view,chartType:v,data})
       t.data=data;t.chartType=v
     },{values:{bar:'柱状图',horizontal:'横向条形图',line:'折线图',pie:'饼图',scatter:'散点图'},rebuild:true})
-  }else selectControl(ed,'表格样式',t,'tableStyle',{banded:'隔行底色',threeLine:'学术三线表'},'banded',true)
+  }else if(!chart) selectControl(ed,'表格样式',t,'tableStyle',{banded:'隔行底色',threeLine:'学术三线表'},'banded',true)
   const dataset=chart&&t.series?[['类别',...t.series],...t.data]:chart?t.data:t.rows
   const input=field(ed,'数据 · 逗号或制表符分隔','textarea',dataText(dataset),null,{rows:5})
   const status=help(chart?'可粘贴电子表格。首列写类别，可选首行写系列名。折线图和条形图可用 — 表示缺数。':'首行为表头。粘贴包含逗号的单元格时请加双引号。')
@@ -343,7 +346,8 @@ function editData(t){
     }catch(e){status.className='warning';status.textContent=e.message+'，保留上一次有效数据。'}
   }
   input.onchange=()=>{if(redraw&&status.className!=='warning')edit()}
-  action(ed,'从 CSV 或 TSV 读取',()=>chooseFile('.csv,.tsv,.txt',async f=>{
+  if(bound){input.readOnly=true;status.textContent='数据和单位由绑定同步。'}
+  else action(ed,'从 CSV 或 TSV 读取',()=>chooseFile('.csv,.tsv,.txt',async f=>{
     const source=await f.text()
     if(layerRef(t.id)?.l!==t)return
     remember();update(source);refresh(true)
@@ -363,6 +367,7 @@ function editData(t){
     field(format,'数字格式','select',t.percent?'percent':'value',v=>t.percent=v==='percent',{values:{value:'数值',percent:'百分比'}})
     const values={'':'自动',...Object.fromEntries(Array.from({length:7},(_,i)=>[i,i+' 位']))}
     field(format,'小数精度','select',t.decimals??'',v=>{if(v==='')delete t.decimals;else t.decimals=+v},{values})
+    if(bound)for(const el of format.querySelectorAll('select'))el.disabled=true
     if(t.chartType!=='pie'){
       toggle(ed,'数轴与网格线','axis',showAxis(t),true)
       if(showAxis(t)||t.min!=null||t.max!=null||t.step!=null){
@@ -450,6 +455,7 @@ function editLayer(t){
     for(const [name,key] of [['左对齐','left'],['水平居中','center'],['右对齐','right'],['顶对齐','top'],['垂直居中','middle'],['底对齐','bottom']]) action(align,name,()=>alignSelection(key))
     return
   }
+  showDataBinding(t)
   if(t.locked){
     help('已锁定。可在图层面板解锁对象。')
     return
@@ -566,7 +572,7 @@ function editLayer(t){
     help('放映时点按对象才会打开外部网页。应用后替换已有的页内跳转。',origin)
   }
   field(ed,'对象名称','text',t.name||'',v=>t.name=v)
-  if(!refs[0].parent&&!t.from&&!t.to&&t.type!=='use'&&!usedInInteraction(slideNow(),[t])){
+  if(!refs[0].parent&&!t.from&&!t.to&&t.type!=='use'&&!bindingsFor(slideNow(),[t]).length&&!usedInInteraction(slideNow(),[t])){
     action(ed,'移到共享母版',()=>mutate(()=>{
       const [shared]=newLayers([t])
       project.master??=[]

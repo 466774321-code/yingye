@@ -15,6 +15,7 @@
     <div class="menu" id="files" hidden>
       <button id="newDeck" data-icon="plus">新建演示</button><button id="openFile" data-icon="folder">打开 JSON 或 PPTX</button>
       <button id="appendFile" data-icon="plus">追加 JSON、HTML 或 PPTX</button>
+      <button id="openBindings" data-icon="grid">数据绑定与刷新</button>
       <button id="openStatistics" data-icon="chart">导入统计表 · 生成汇报</button>
       <button id="save" data-icon="save">保存工程 JSON</button>
       <button id="saveViewer" data-icon="play">导出离线阅览 HTML</button>
@@ -127,6 +128,32 @@
   <label id="patchConvert" hidden><input type="checkbox" id="patchChoice">我同意将上述非画布页面转为自由画布，原网页排版将被替换。</label>
   <div id="patchErr" role="alert"></div>
   <div class="row dialogFoot"><span class="grow"></span><button id="patchCancel" class="ghost">取消</button><button id="patchAccept" class="primary">应用全部修改</button></div>
+</dialog>
+<dialog id="dataDesk" aria-labelledby="bindingHeading">
+  <div class="dialogTitle"><h2 id="bindingHeading">数据绑定与刷新</h2><button id="dataClose" aria-label="关闭数据绑定" data-icon="close"></button></div>
+  <div class="statsPanes">
+    <section>
+      <h3>1　读取本地数据</h3>
+      <div class="row"><label>数据集<select id="sourceTable"></select></label><label>名称<input id="tableName" placeholder="例如 monthly"></label></div>
+      <div class="row"><button id="loadDataset" class="ghost" data-icon="folder">CSV、TSV 或 XLSX</button><select id="dataSheet" aria-label="数据工作表" hidden></select></div>
+      <textarea id="dataPaste" aria-label="带表头的原始数据" spellcheck="false" placeholder="首行写列名，也可以直接从表格粘贴。"></textarea>
+      <div class="row"><label>唯一行键<select id="dataKey"></select></label><button id="parseTable" class="ghost">识别各列</button></div>
+      <p id="columnTypes"></p>
+      <p>默认用首列识别每行。数字或日期留空表示缺失，百分数可填 24.5%。已绑定的行不会随排序改变身份。</p>
+    </section>
+    <section>
+      <h3>2　选择要同步的对象</h3>
+      <select id="boundObject" aria-label="目标对象"></select>
+      <div id="bindingForm"></div>
+      <button id="stageBinding" class="ghost" disabled>加入同步列表</button>
+      <div id="bindingList"></div>
+    </section>
+  </div>
+  <hr>
+  <h3>3　核对整稿变更</h3>
+  <div id="bindingStatus" role="status"></div>
+  <div id="dataDelta"></div>
+  <div class="row applyBindings"><button class="ghost" id="dataPreview">预览变更</button><button id="dataApply" class="accent" disabled>应用并刷新</button><span>所有修改都可一次撤销。导出后保留当前数值。</span></div>
 </dialog>
 <dialog id="statistics" aria-labelledby="statsHeading">
   <div class="dialogTitle"><h2 id="statsHeading">统计表生成汇报</h2><button id="statsClose" aria-label="关闭统计表" data-icon="close"></button></div>
@@ -285,6 +312,7 @@
 <script src="office.js"></script>
 <script src="examples.js"></script>
 <script src="design.js"></script>
+<script src="bindings.js"></script>
 <script src="studio.js"></script>
 <script src="reflow.js"></script>
 <script src="import.js"></script>
@@ -308,6 +336,7 @@
 <script src="editor.js"></script>
 <script src="statistics-editor.js"></script>
 <script src="web-editor.js"></script>
+<script src="binding-editor.js"></script>
 <script src="design-editor.js"></script>
 <script src="controls.js"></script>
 <script src="actions.js"></script>

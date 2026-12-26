@@ -90,6 +90,7 @@ $('delete').onclick=()=>{
   if(project.slides.length===1) return
   remember()
   const [removed]=project.slides.splice(current,1)
+  if(project.bindings)project.bindings=project.bindings.filter(b=>b.slideId!==removed.id)
   let cleared=0
   function unlink(item){if(item.jump===removed.id){delete item.jump;cleared++}}
   for(const slide of project.slides){

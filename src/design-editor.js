@@ -56,7 +56,8 @@ function editLocalDesign(t){
       if(Object.hasOwn(fields,name))action(form,'恢复默认'+label,()=>savePatch({[key]:{[name]:null}}),'full ghost')
     }
     if(l.type==='text'){
-      if(!l.runs)input('text','文案','textarea')
+      if(!shared&&dataBinding(slideNow(),l.id))help('此文案已绑定数据。请从数据绑定面板刷新。',form)
+      else if(!l.runs)input('text','文案','textarea')
       input('size','字号')
     }
     if(['text','rect','ellipse','path','line'].includes(l.type))input('color','颜色')

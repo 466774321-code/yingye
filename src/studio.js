@@ -96,7 +96,7 @@ function inspect(p){
   if(!p||!Object.hasOwn(styles,p.theme??'pine')||!Array.isArray(p.slides)||!p.slides.length||typeof p.name!=='string'||!p.name.trim()) throw Error('请检查 name、theme 和 slides')
   if(!modes.includes(p.mode??'balanced')) throw Error('导出模式无效')
   if(p.fonts&&(!Array.isArray(p.fonts)||p.fonts.some(f=>!validFont(f.name)||!/^data:[^,]+;base64,[a-zA-Z0-9+/=]+$/.test(f.data)))) throw Error('项目字体格式有误')
-  try{checkDesignGraph(p)}catch(e){return [e.message]}
+  try{checkDesignGraph(p);resolveBindings(p)}catch(e){return [e.message]}
   const ids=new Set()
   return p.slides.flatMap((s,i)=>{
     const prefix='第 '+(i+1)+' 页 '
@@ -190,6 +190,7 @@ async function appendProject(base,extra){
     for(const k of ['src','pictureFill','poster'])if(aliases.has(layer[k]))layer[k]=aliases.get(layer[k])
   }
   const design=appendDesign(next,incoming,remapLayer)
+  appendDatasets(next,incoming,remap)
   function updateWeb(s){
     const template=document.createElement('template')
     template.innerHTML=s.html

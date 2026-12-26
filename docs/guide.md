@@ -429,6 +429,52 @@ Yingye.preview(next)
 - 局部覆盖限于纯文字、字号、字体、颜色、位置、尺寸、透明度、描边、渐变等展示属性。不能借此改对象 ID、类型、富文本正文、代码、素材来源和动作。设计面板只保存实际改动的字段。
 - 追加工程时自动给同名组件、样式和变量改名，追加的自由画布保留可复用实例。其母版转为锁定的页内对象。导出 PPTX 时有局部覆盖的母版会在对应页展开，其他符合要求的页面继续共用母版。要保留设计继承和源定义，请保存工程 JSON。
 
+## 数据绑定与刷新
+
+从「文件 → 数据绑定与刷新」打开。选择带表头的本地表格，或粘贴数据后点击「识别各列」。默认用第一列作为唯一行键。选择纯文字、图表或表格，指定来源并加入同步列表。逐项查看预览中的变动，再点击「应用并刷新」。可一次撤销。解除绑定后保留当前内容。使用「保存工程 JSON」保留数据来源，分享前请留意未展示的行和列也会包含在工程里。
+
+下面的工程用同一份数据生成三种可编辑对象。代码可在映页打开后的浏览器控制台运行。
+
+~~~js
+const base = {name:'月度进度', slides:[{id:'a', type:'canvas', layers:[
+  {id:'title', type:'text', x:55, y:60, w:1100, h:80, size:44, text:'月度进度'},
+  {id:'chart', type:'chart', chartType:'line', x:55, y:210, w:540, h:340, size:20, data:[['初始',0]]},
+  {id:'grid', type:'table', x:660, y:210, w:550, h:340, size:22, rows:[['初始']]}
+]}]}
+const source = Yingye.parseDataset('代号,日期,完成率,数量\n001,2026-01-01,0%,20\n002,2026-02-01,24.5%,0\n003,2026-03-01,,12')
+const config = {
+  datasets:{progress:source},
+  bindings:[
+    {dataset:'progress', slideId:'a', objectId:'title', kind:'text', row:'002', template:'{{日期}}  完成率 {{完成率}}'},
+    {dataset:'progress', slideId:'a', objectId:'chart', kind:'chart', category:'日期', values:['完成率']},
+    {dataset:'progress', slideId:'a', objectId:'grid', kind:'table', columns:['代号','完成率','数量'], sort:{column:'数量',order:'desc'}}
+  ]
+}
+const preview = await Yingye.previewData(base, config)
+console.table(preview.changes)
+const updated = await Yingye.applyDataPreview(base, preview)
+Yingye.preview(updated)
+~~~
+
+### 数据口径
+
+- 每个数据集含 `key`、`columns`、`rows`。行是与列顺序一致的数组。列用 `{id:'完成率', type:'percent', label:'本月完成率', decimals:1}` 声明。类型可用 `text`、`number`、`percent`、`date`。显示名称和小数位可省略。日期为有效的 `YYYY-MM-DD`，百分数原值为小数，`0.245` 表示 24.5%。
+- `parseDataset(text, {key, columns})` 未指定类型时按列推断，默认行键作文本，保留 `001`。在已声明的百分数列可写 `24.5%` 或 `0.245`。缺失使用 JSON 的 `null`，文本输入可用 `#N/A`。数值和日期列留空也表示缺失，文字列的空串单独保留。缺失值在文字和表格中默认显示「—」，折线图和条形图保留空点。饼图和散点图需要完整数据。
+- 稳定行键必须唯一且非空，更新后按键取值。图表与表格可指定 `keys` 行键列表、`sort: {column, order: 'asc' | 'desc'}` 和 `limit`。先筛选，再稳定排序，最后截取。缺失值排在末尾。图表所有系列需要相同单位。轴范围和表格尺寸仍会检查。
+- 文字可用 `row` 加 `column`，或用包含 `{{列ID}}` 的 `template`。支持前后缀 `prefix`、`suffix`、缺失标记 `missing` 与精度 `decimals`。嵌套组件内的纯文字使用完整对象 ID，刷新写入实例覆盖。更新特定表格单元格用 `kind:'cells', cells:[{r:1,c:2,row:'002',column:'完成率'}]`，目标行列从 0 开始。
+- `refreshData(project, {datasets, bindings})` 直接返回新工程，原工程不变。数据集按名称替换，传入 `bindings` 时替换完整绑定列表。刷新时可以只传要更新的数据集。引用缺失、重复行键、类型变化、混用单位、预览后工程被改动时，整批拒绝。绑定的内容与数据不一致时会阻止导出。
+
+### 不打开编辑器时批量更新
+
+~~~bash
+npm run build
+npm run refresh -- 原稿.json 进度.xlsx --dataset=progress --sheet=一季度
+npm run refresh -- 原稿.json 进度.xlsx 更新.json --dataset=progress --sheet=一季度 --pptx
+npm run refresh -- 原稿.json 绑定更新.json 更新.json --pptx
+~~~
+
+省略输出路径时只输出将修改的对象和数量。更新 JSON 的字段与 `config` 相同。表格文件刷新已有数据集，只有一个数据集时可省略 `--dataset`。电子表格读取缓存值，不运行公式或宏。加上 `--pptx` 会在同一目录生成同名 PPTX，验证实际输出后再连同工程一起替换。工作簿保存图表数据，PowerPoint 中直接修改工作簿不会自动联动其他文字和表格。需要全稿同步时请在映页刷新。
+
 ## 浏览器接口
 
 在离线页面上下文中通过 window.Yingye 调用。下面的脚本使用内置「矢量与动效」第一页。

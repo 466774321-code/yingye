@@ -57,6 +57,7 @@ function insert(s){
   const page=copyTree(s)
   page.id=uid()
   if(page.type==='canvas') walk(page.layers,l=>{l.id??=uid()})
+  if(s.id)copyBindings(project,s.id,page.id)
   project.slides.splice(current+1,0,page)
   go(current+1,true)
 }
@@ -129,6 +130,7 @@ function shiftLayer(delta){
 function removeLayers(){
   const refs=selectedRefs().filter(r=>!r.l.locked)
   if(!refs.length) return
+  if(bindingsFor(slideNow(),refs.map(r=>r.l)).length)return notify('请先解除数据绑定，再删除对象')
   if(usedInInteraction(slideNow(),refs.map(r=>r.l)))return notify('请先在动效面板移除关联的对象交互，再删除对象')
   mutate(()=>{
     for(const r of refs) r.list.splice(r.list.indexOf(r.l),1)
@@ -143,6 +145,7 @@ function duplicateLayers(){
   const actions=copiedInteractions(slideNow().interactions,remap)
   for(const l of layers){l.x+=16;l.y+=16;l.locked=false}
   mutate(()=>{
+    copyBindings(project,slideNow().id,slideNow().id,remap)
     refs[0].list.push(...layers)
     if(actions.length)slideNow().interactions.push(...actions)
     chosen=layers.map(l=>l.id)
@@ -383,6 +386,7 @@ function inlineText(e){
   panel='design';choose(id)
   if(raw.type==='webview')return editWebview(raw)
   if(raw.type!=='text'||raw.runs) return
+  if(dataBinding(slideNow(),id))return notify('请在数据绑定面板刷新文案或先解除绑定')
   const {box,layer:l}=selectionItem(id),input=$('inlineEdit')
   const scale=$('stage').clientWidth/W
   Object.assign(input.style,{left:box.x/W*100+'%',top:box.y/H*100+'%',width:box.w/W*100+'%',height:Math.max(30,box.h*scale+4)+'px',font:fontOf({...l,size:l.size*scale}),textAlign:vertical(l)?({middle:'center',bottom:'right'})[l.valign]||'left':l.align,writingMode:l.writingMode||'horizontal-tb'})

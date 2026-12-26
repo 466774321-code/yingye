@@ -122,6 +122,30 @@ dialog::backdrop{background:#10152a54;backdrop-filter:blur(3px)}
 #patchInfo,#patchConvert{margin:12px 0;line-height:1.7}
 #patchChoice{width:auto;height:auto}
 #patchErr{color:#ae331c;overflow-wrap:anywhere}
+#dataDesk{width:min(1080px,96vw);font-size:13px}
+#dataDesk .statsPanes{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
+#dataDesk .row{gap:10px;flex-wrap:wrap;margin-top:10px}
+#dataDesk .row label{flex:1;min-width:110px;margin:0}
+#dataDesk label{display:block;color:var(--mute)}
+#dataDesk :is(label input,label select){display:block;margin-top:4px}
+#dataDesk h3{margin-bottom:9px}
+#dataDesk p,#dataDesk .row span,#bindingStatus{line-height:1.65;color:var(--mute);margin:6px 0;overflow-wrap:anywhere}
+#dataDesk #dataPaste{margin-top:10px;height:clamp(135px,20vh,200px);white-space:pre;tab-size:6}
+#dataDesk #parseTable{align-self:end}
+#dataDesk #dataSheet{min-width:95px;flex:1}
+#stageBinding{margin-top:10px}
+#dataDesk .fieldCheck{display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin:6px 10px 0 0}
+#dataDesk .fieldCheck input{width:auto;margin:0}
+#bindingForm,#bindingList,#dataDelta{max-height:21vh;overflow:auto;overflow-wrap:anywhere}
+#bindingForm{max-height:31vh}
+#dataDelta{max-height:14vh}
+#dataDesk .applyBindings{position:sticky;bottom:-24px;background:white;padding:10px 0;border-top:1px solid var(--line);margin-bottom:-10px}
+#dataDesk #bindingList .row{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}
+#bindingList span{flex:1}
+#dataDesk #bindingStatus.warning{color:#a33319}
+#dataDelta b{display:block;margin-top:6px}
+#dataDelta small{display:block;line-height:1.7}
+@media(max-width:800px){#dataDesk .statsPanes{grid-template-columns:1fr}}
 #statistics{width:min(1210px,96vw)}
 .statsPanes{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:24px}
 .statsToolbar{min-height:38px;flex-wrap:wrap;margin-bottom:9px}

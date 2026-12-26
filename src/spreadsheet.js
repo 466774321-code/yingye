@@ -108,7 +108,7 @@ async function readSpreadsheet(file,{sheet}={}){
   function value(cell){
     const addr=attr(cell,'r'),type=attr(cell,'t'),cached=child(cell,'v')?.textContent
     if(type==='inlineStr')return textOf(child(cell,'is'))
-    if(child(cell,'f')&&!cached&&type!=='str')throw Error('单元格 '+addr+' 的公式没有缓存值，请先在表格软件中计算并保存。')
+    if(child(cell,'f')&&(!child(cell,'v')||!cached&&type!=='str'))throw Error('单元格 '+addr+' 的公式没有缓存值，请先在表格软件中计算并保存。')
     if(type==='s'){
       if(!/^\d+$/.test(cached)||shared[Number(cached)]===undefined)throw Error('单元格 '+addr+' 缺少共享文本。')
       return shared[Number(cached)]
