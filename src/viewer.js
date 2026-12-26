@@ -14,29 +14,31 @@ async function viewerData(input=project,options={}){
     const playback=interactive?await replayData(original,width):null
     const scene=staticScene(original,interactive?'initial':options.state??p.staticState)
     const triggers=new Set(interactive?(original.interactions||[]).map(a=>a.on.sourceId):[])
-    const links=[],texts=[],hidden=new Set()
+    const links=[],texts=[],hidden=new Set(),masks=new Map()
+    const images=await readyImages(scene.layers)
     for(const {layer:l,parentId,matrix,box} of nodesOf(playback?original:scene)){
       if(!l.opacity||l.reveal===0||hidden.has(parentId)){
         hidden.add(l.id)
         continue
       }
+      const clip=inheritedClip(masks,l,parentId,matrix)
       if(!playback&&(box.x+box.w<=0||box.y+box.h<=0||box.x>=W||box.y>=H))continue
+      const linked=l.jump||l.href||triggers.has(l.id)
+      const visible=linked||!playback&&clip?projectedHit(hitOutline(l,images.get(imageFor(l))),matrix,clip):null
+      if(!playback&&visible&&!visible.length)continue
       if(l.type==='text')texts.push(l.text)
       else if(l.type==='formula')texts.push(l.formula)
       else if(l.type==='table')texts.push(...l.rows.map(r=>r.join(' ')))
       else if(l.type==='chart')texts.push(...chartSeries(l),...l.data.map(r=>r.join(' ')))
       else if(l.alt)texts.push(l.alt)
-      if(!l.jump&&!l.href&&!triggers.has(l.id))continue
-      const points=hitOutline(l).map(([x,y])=>{
-        const t=transformPoint(matrix,x,y)
-        return [+t.x.toFixed(2),+t.y.toFixed(2)]
-      })
+      if(!linked)continue
+      const points=visible.map(t=>[+t.x.toFixed(2),+t.y.toFixed(2)])
       const link={points,title:layerTitle(l),...(playback?{actor:l.id}:{})}
       if(triggers.has(l.id))links.push({...link,trigger:true})
       else if(l.href)links.push({...link,href:sourceLink(l.href)})
       else if(targets.has(l.jump))links.push({...link,page:targets.get(l.jump)})
     }
-    const canvas=await renderPage(scene,width)
+    const canvas=paintPage(canvasOf(width,width*H/W),scene,images)
     const image=canvas.toDataURL('image/jpeg',quality)
     canvas.width=canvas.height=1
     const text=[...new Set(texts.map(x=>x.trim()).filter(Boolean))].join('\n')

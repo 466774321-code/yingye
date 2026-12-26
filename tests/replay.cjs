@@ -102,6 +102,63 @@ async function test(page){
   await jump.click()
   assert.equal(await reader.locator('#number').textContent(),'02')
   assert.equal(await widget.locator('iframe').count(),0)
+  await writeBlob(page,out('mask.html'),async()=>{
+    const p=window.hitTestProject={name:'取景与点击',slides:[
+      {id:'start',type:'canvas',advanceOnClick:false,layers:[
+        {id:'oval',type:'group',x:100,y:100,w:400,h:200,viewW:800,viewH:400,clip:true,flipH:true,
+          clipRadii:Array.from({length:4},()=>[400,200]),children:[
+            {type:'rect',id:'hit',name:'进详情',x:-120,y:-80,w:1060,h:560,color:'#4281FC',jump:'detail',
+              animation:{type:'move',dx:1050,dy:0,duration:110,trigger:'click'}},
+            {type:'text',id:'off',text:'被裁剪的链接',x:1000,y:120,w:300,h:60,jump:'detail'}
+          ]},
+        {id:'widgetFrame',type:'group',x:760,y:100,w:300,h:200,clip:true,radius:45,children:[
+          {id:'web',type:'webview',x:-50,y:-50,w:400,h:300,html:'<button>本地操作</button>'}
+        ]}
+      ]},{id:'detail',type:'canvas',layers:[]}
+    ]}
+    return readURL(await Yingye.exportInteractive(p,{width:960}))
+  })
+  const handout=await page.evaluate(async()=>{
+    const p=window.hitTestProject
+    const overview=(await Yingye.viewerData(p,{width:640})).pages[0]
+    const pdf=await (await Yingye.exportPdf(p,{width:640})).text()
+    const annotations=[...pdf.matchAll(/\/Subtype \/Link .*?\/Rect \[([^\]]+)\]/g)].map(m=>m[1])
+    const points=overview.links[0].points
+    return {n:overview.links.length,text:overview.text,annotations,
+      inside:points.every(([x,y])=>((x-300)/200)**2+((y-200)/100)**2<1.001),count:points.length}
+  })
+  assert.equal(handout.n,1)
+  assert.equal(handout.text,'')
+  assert.ok(handout.inside&&handout.count>=32)
+  assert.deepEqual(handout.annotations,['75 315 375 465'])
+  ok('静态 HTML 仅命中翻转椭圆容器的可见部分，PDF 链接收紧到可见外框，完全被裁的链接和检索文字不再导出')
+  await open('mask.html')
+  const area=await reader.locator('#targets').boundingBox()
+  const tap=(x,y)=>reader.mouse.click(area.x+x*area.width/1280,area.y+y*area.height/720)
+  const active=reader.locator('polygon[aria-label="进详情"]')
+  assert.equal(await reader.locator('polygon[aria-label="被裁剪的链接"]').isVisible(),false)
+  assert.ok(await active.isVisible())
+  assert.equal(await actor('oval').evaluate(el=>el.style.borderRadius),'50%')
+  // The empty corner still advances the main sequence as a background click.
+  await tap(106,107)
+  await active.waitFor({state:'hidden'})
+  assert.equal(await reader.locator('#number').textContent(),'01')
+  await tap(762,102)
+  assert.equal(await widget.locator('iframe').count(),0)
+  await tap(910,200)
+  await widget.locator('iframe').waitFor()
+  await reader.click('#back')
+  await active.waitFor({state:'visible'})
+  await reader.click('#forward')
+  await active.waitFor({state:'hidden'})
+  assert.equal(await widget.locator('iframe').count(),1)
+  await tap(300,200)
+  assert.equal(await reader.locator('#number').textContent(),'01')
+  await reader.click('#back')
+  await active.waitFor({state:'visible'})
+  await tap(300,200)
+  assert.equal(await reader.locator('#number').textContent(),'02')
+  ok('圆角之外无法激活本地网页，链接移出裁剪区域后不响应，退回原位又能跳转')
   assert.deepEqual(errors,[])
   await reader.close()
   ok('旋转组合和缩放后点击位置跟随对象，曲线路径同步链接，网页状态随切页释放')

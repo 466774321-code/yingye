@@ -9,12 +9,59 @@ function staticScene(page,state='all'){
   const layers=cueLayers(page.layers,main.cues,end?main.steps:-1,t)
   return {...page,layers:interactionFrame(layers,triggers,starts,t)}
 }
-function hitOutline(l){
-  if(l.type!=='ellipse')return [[0,0],[l.w,0],[l.w,l.h],[0,l.h]]
-  return Array.from({length:48},(_,i)=>{
-    const a=i*Math.PI/24
-    return [l.w*(1+Math.cos(a))/2,l.h*(1+Math.sin(a))/2]
-  })
+// Use the same local geometry for a still link, a trigger and the viewport
+// of a moving group. CSS corner radii are given in child coordinates.
+function hitOutline(l,img){
+  let w=l.w,h=l.h,x=0,y=0
+  if(l.type==='image'&&l.fit==='contain'&&!l.crop&&img){
+    const g=imageGeometry(l,img)
+    x=g.dx;y=g.dy;w=g.dw;h=g.dh
+  }
+  const cut=l.cut
+  if(l.type==='image'&&cut&&cut.commands.length<=1024&&cut.commands.every(([k],i)=>!i?k==='M':k==='L'||k==='Z'&&i===cut.commands.length-1))
+    return cut.commands.filter(([cmd])=>cmd!=='Z').map(([,a,b])=>[x+a*w/cut.viewW,y+b*h/cut.viewH])
+  const ellipse=l.type==='ellipse'||l.mask==='ellipse',r=l.radius||0
+  const radii=l.clipRadii?.map(([a,b])=>[a*w/(l.viewW||w),b*h/(l.viewH||h)])
+  return roundedBoundary(w,h,ellipse?w/2:r,ellipse?h/2:r,radii).map(v=>[v.x+x,v.y+y])
+}
+// Convex clip boundaries must keep the same winding even when an ancestor
+// flips its children. null means unrestricted, [] means completely clipped.
+function projectedHit(outline,matrix,clip){
+  if(clip&&!clip.length)return []
+  let points=outline.map(([x,y])=>transformPoint(matrix,x,y))
+  if(clip)points=intersectPolygon(points,clip)
+  let area=0
+  for(let i=0;i<points.length;i++){
+    const a=points[i],b=points[(i+1)%points.length]
+    area+=a.x*b.y-b.x*a.y
+  }
+  if(!Number.isFinite(area)||Math.abs(area)<.0001)return []
+  return area<0?points.reverse():points
+}
+function frameClip(l,matrix,clip,outline){
+  if(outline)clip=projectedHit(outline,matrix,clip)
+  if(l.reveal!=null&&l.reveal<1){
+    const [x,y,w,h]=wipeBounds(l.w,l.h,l.reveal,l.revealFrom)
+    clip=projectedHit([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],matrix,clip)
+  }
+  return clip
+}
+function inheritedClip(masks,l,parentId,matrix){
+  const clip=frameClip(l,matrix,masks.get(parentId),l.clip?hitOutline(l):null)
+  if(l.type==='group'&&clip)masks.set(l.id,clip)
+  return clip
+}
+function widgetClip(l,matrix,clip){
+  if(!clip)return ''
+  const points=projectedHit([[0,0],[l.w,0],[l.w,l.h],[0,l.h]],matrix,clip)
+  if(!points.length)return 'inset(100%)'
+  const plane=new DOMMatrix(matrix.toFloat64Array())
+  plane.m13=plane.m23=plane.m31=plane.m32=plane.m34=plane.m43=0;plane.m33=1
+  const inverse=plane.inverse()
+  return 'polygon('+points.map(p=>{
+    const q=transformPoint(inverse,p.x,p.y)
+    return q.x.toFixed(3)+'px '+q.y.toFixed(3)+'px'
+  }).join(',')+')'
 }
 // Only export visible painting, geometry and timing. Keep each run of
 // stationary siblings together. A later foreground can occlude a reveal.
@@ -69,7 +116,11 @@ async function replayData(scene,width){
       flush()
       const {id,x,y,w,h,rotate,opacity,matrix,flipH,flipV,viewW,viewH,clip,radius}=l
       const actor={id,x,y,w,h,rotate,opacity,matrix,flipH,flipV,viewW,viewH,clip,radius}
-      if(triggers.sources.has(id)||l.jump||l.href)actor.hit=hitOutline(l)
+      if(clip){
+        actor.viewport=hitOutline(l)
+        if(l.clipRadii)actor.corners=[0,1].map(i=>l.clipRadii.map(r=>100*r[i]/(i?(viewH||h):(viewW||w))+'%').join(' ')).join(' / ')
+      }
+      if(triggers.sources.has(id)||l.jump||l.href)actor.hit=hitOutline(l,images.get(imageFor(l)))
       if(l.type==='webview')actor.widget=true
       if(l.blend&&l.blend!=='normal')actor.blend=l.blend
       if(split.has(id)){
@@ -99,7 +150,8 @@ function replayScript(){
   const names={clamp,entryMotion,exitMotion}
   return 'const startReplay=(()=>{\nconst W=1280,H=720\n'+
     Object.entries(names).map(([k,v])=>'const '+k+'='+v.toString()).join('\n')+'\n'+
-    [wipeBounds,directionOf,easedTime,motionPhase,localMatrix,transformPoint,scalePose,cueLayers,interactionFrame]
+    [wipeBounds,directionOf,easedTime,motionPhase,localMatrix,transformPoint,scalePose,cueLayers,interactionFrame,
+      intersectPolygon,projectedHit,frameClip,widgetClip]
       .map(fn=>fn.toString()).join('\n')+'\nconst trajectory='+replayTrajectory.toString()+'\nreturn '+startReaderReplay.toString()+'\n})()'
 }
 function replayTrajectory(effect){
@@ -135,7 +187,7 @@ function startReaderReplay(host,record,hits,widgets,onFrame,updateButtons){
       if(l.id){
         node=box(parent,l.w,l.h)
         node.dataset.actor=l.id
-        if(l.clip){node.style.overflow='hidden';node.style.borderRadius=(l.radius||0)+'px'}
+        if(l.clip){node.style.overflow='hidden';node.style.borderRadius=l.corners||(l.radius||0)+'px'}
         if(l.blend)node.style.mixBlendMode=l.blend
         slots.set(l.id,node)
       }
@@ -159,7 +211,7 @@ function startReaderReplay(host,record,hits,widgets,onFrame,updateButtons){
     const base=cueLayers(record.layers,cues,step,t-start)
     const frame=interactionFrame(base,triggers,clicked,t)
     const visible=[]
-    function render(layers,parent,opacity,clipped=false){
+    function render(layers,parent,opacity,clipped=false,parentClip){
       for(const l of layers){
         if(!l.id)continue
         const n=slots.get(l.id),m=localMatrix(l),matrix=parent.multiply(m)
@@ -169,19 +221,17 @@ function startReaderReplay(host,record,hits,widgets,onFrame,updateButtons){
         const [x,y,w,h]=wipeBounds(l.w,l.h,l.reveal??1,l.revealFrom)
         const clip=l.reveal<1?'inset('+[y,l.w-x-w,l.h-y-h,x].map(v=>v+'px').join(' ')+')':''
         n.style.clipPath=clip
-        const hidden=clipped||a<=0||!w||!h
+        const mask=frameClip(l,matrix,parentClip,l.viewport)
+        const hidden=clipped||a<=0||!w||!h||mask?.length===0
         const poly=hits.get(l.id)
         if(poly){
-          poly.style.display=hidden?'none':''
-          const points=clip?[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]:l.hit
-          poly.setAttribute('points',points.map(([x,y])=>{
-            const p=transformPoint(matrix,x,y)
-            return p.x+','+p.y
-          }).join(' '))
+          const points=hidden?[]:projectedHit(l.hit,matrix,mask)
+          poly.style.display=points.length?'':'none'
+          poly.setAttribute('points',points.map(p=>p.x+','+p.y).join(' '))
         }
         if(l.widget&&!hidden&&byWebId.has(l.id))
-          visible.push({...byWebId.get(l.id),opacity:a,clip,matrix:Array.from(matrix.toFloat64Array())})
-        if(l.children)render(l.children,matrix.scale(l.w/(l.viewW||l.w),l.h/(l.viewH||l.h)),a,hidden)
+          visible.push({...byWebId.get(l.id),opacity:a,clip:widgetClip(l,matrix,mask),matrix:Array.from(matrix.toFloat64Array())})
+        if(l.children)render(l.children,matrix.scale(l.w/(l.viewW||l.w),l.h/(l.viewH||l.h)),a,hidden,mask)
       }
     }
     render(frame,new DOMMatrix(),1)

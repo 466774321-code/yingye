@@ -69,13 +69,14 @@ async function exportPdf(input=project,options={}){
   }
   for(const [i,slide] of p.slides.entries()){
     const page=staticScene(pageAt(p,i),options.state??p.staticState)
-    const picture=await renderPage(page,width)
+    const images=await readyImages(page.layers)
+    const picture=paintPage(canvasOf(width,width*H/W),page,images)
     const jpg=await new Promise((done,fail)=>picture.toBlob(v=>v?done(v):fail(Error('PDF 页面编码失败')),'image/jpeg',quality))
     const image=object(reserve(),'/Type /XObject /Subtype /Image /Width '+picture.width+' /Height '+picture.height+
       ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode',new Uint8Array(await jpg.arrayBuffer()))
     picture.width=picture.height=1
     let content='q\n960 0 0 540 0 0 cm\n/Art Do\nQ\n'
-    const fonts=new Map(),links=[],hidden=new Set(),indexed=new Set()
+    const fonts=new Map(),links=[],hidden=new Set(),indexed=new Set(),masks=new Map()
     const px=.75
     function indexText(str,matrix,x,top,w,h,vertical=false){
       if(!str?.trim()||w<=0||h<=0)return
@@ -103,10 +104,15 @@ async function exportPdf(input=project,options={}){
     }
     for(const {layer:l,box:b,parentId,matrix:m} of nodesOf(page)){
       if(!l.opacity||l.reveal===0||hidden.has(parentId)){hidden.add(l.id);continue}
+      const clip=inheritedClip(masks,l,parentId,m)
       if(b.x+b.w<=0||b.y+b.h<=0||b.x>=W||b.y>=H)continue
       const url=sourceLink(l.href)
+      const visible=clip||url||l.jump?projectedHit(hitOutline(l,images.get(imageFor(l))),m,clip):null
+      if(visible&&!visible.length)continue
       if((l.jump&&byPage.has(l.jump))||url){
-        const rect=values([Math.max(0,b.x)*px,Math.max(0,H-b.y-b.h)*px,Math.min(W,b.x+b.w)*px,Math.min(H,H-b.y)*px])
+        const link=intersect(bounds(visible),{x:0,y:0,w:W,h:H})
+        if(!link.w||!link.h)continue
+        const rect=values([link.x*px,(H-link.y-link.h)*px,(link.x+link.w)*px,(H-link.y)*px])
         const action=url?'/A << /S /URI /URI '+ascii(url)+' >>':'/Dest ['+ref(byPage.get(l.jump))+' /Fit]'
         links.push(object(reserve(),'/Type /Annot /Subtype /Link /Border [0 0 0] /Rect ['+rect+'] /Contents '+label(l.alt||layerTitle(l))+' '+action))
       }

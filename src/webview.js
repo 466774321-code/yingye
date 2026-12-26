@@ -9,16 +9,14 @@ function webItem(l){
   return {...webSource(l),id:l.id,name:layerTitle(l),w:l.w,h:l.h}
 }
 function webItems(page){
-  const opacity=new Map(),items=[]
+  const opacity=new Map(),items=[],masks=new Map()
   for(const {layer:l,parentId,matrix} of nodesOf(page)){
     const alpha=(opacity.get(parentId)??1)*l.opacity
     opacity.set(l.id,alpha)
+    const clip=inheritedClip(masks,l,parentId,matrix)
     if(l.type!=='webview'||!alpha)continue
     const item={...webItem(l),matrix:Array.from(matrix.toFloat64Array()),opacity:alpha,radius:l.radius}
-    if(l.reveal!=null&&l.reveal<1){
-      const [x,y,w,h]=wipeBounds(l.w,l.h,l.reveal,l.revealFrom)
-      item.clip='inset('+[y,l.w-x-w,l.h-y-h,x].map(n=>n+'px').join(' ')+')'
-    }
+    if(clip)item.clip=widgetClip(l,matrix,clip)
     items.push(item)
   }
   return items
