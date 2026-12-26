@@ -209,9 +209,76 @@ async function editor(page){
   assert.equal(await page.evaluate(()=>slideNow().layers[0].flow.autoHeight),false)
   ok('编辑器实测改字、调整顺序、复制、撤销、扩展空间、切回自由定位、拆组和更换排列方式')
 }
+async function align(page){
+  page.setDefaultTimeout(5000)
+  const rect=(id,x,y,w,h,opts={})=>({type:'rect',id,x,y,w,h,...opts})
+  const layers=[rect('a',100,60,100,40,{rotate:90}),rect('b',400,285,90,40,{flipV:true}),
+    rect('c',500,430,60,55,{locked:true}),rect('d',630,500,30,60),rect('e',970,620,60,28)]
+  const show=async layers=>page.evaluate(layers=>{
+    Yingye.preview({name:'位置',slides:[{type:'canvas',layers}]})
+    for(const [i,l] of layers.entries())choose(l.id,!!i)
+  },layers)
+  const frames=()=>page.evaluate(()=>Yingye.inspectLayout().elements.map(l=>l.box))
+  const button=name=>page.getByText(name,{exact:true}).click()
+  await show(layers.slice(0,2))
+  await button('左对齐')
+  assert.deepEqual((await frames()).map(b=>b.x),[130,130])
+  await button('垂直居中')
+  const [first,last]=await frames()
+  assert.equal(first.y+first.h/2,last.y+last.h/2)
+  await show(layers)
+  const original=await frames()
+  await button('横向等距')
+  const separated=await frames()
+  assert.deepEqual(separated.map(v=>v.x),[130,290,500,750,970])
+  await button('纵向等距')
+  const vertical=await frames()
+  assert.deepEqual(vertical.map(v=>v.y),[30,260,430,522.5,620])
+  for(const i of [0,2,4])assert.deepEqual(vertical[i],original[i])
+  await page.click('#undo')
+  assert.deepEqual(await frames(),separated)
+  await page.click('#undo')
+  assert.deepEqual(await frames(),original)
+  await button('右对齐')
+  for(const b of await frames())assert.equal(b.x+b.w,560)
+  const full=structuredClone(layers)
+  full[4].x=645;full[3].w=100
+  await show(full)
+  const untouched=await frames()
+  await button('横向等距')
+  assert.match(await page.textContent('#toast'),/空间不足/)
+  assert.deepEqual(await frames(),untouched)
+  ok('按真实旋转外框对齐，锁定对象分段保留首尾，水平及垂直等距可整步撤销，空间不足不部分应用')
+  const t=await page.evaluate(()=>{
+    const p={name:'组件对齐',design:{tokens:{left:123,top:88}},components:{
+      block:{w:275,h:92,layers:[{type:'rect',id:'fill',x:0,y:0,w:275,h:92,color:'#EE6655'}]}},
+      slides:[{type:'canvas',layers:[{type:'use',id:'a',component:'block',x:'$left',y:'$top'},
+        {type:'rect',id:'b',x:720,y:370,w:110,h:45}]}]}
+    Yingye.preview(p)
+    const frames=()=>Yingye.inspectLayout().elements.filter(e=>['a','b'].includes(e.id)).map(e=>e.box)
+    choose('a');nudge(1,0)
+    const raw=Yingye.getProject().slides[0].layers[0]
+    choose('b',true)
+    alignSelection('right')
+    const right=frames()
+    groupSelection()
+    const grouped=frames()
+    ungroupSelection()
+    const released=frames()
+    return {raw,right,grouped,released,errors:Yingye.validate(Yingye.getProject())}
+  })
+  assert.equal(t.raw.x,124)
+  assert.equal(t.raw.y,'$top')
+  assert.deepEqual(t.right.map(b=>b.x+b.w),[830,830])
+  assert.deepEqual(t.grouped,t.right)
+  assert.deepEqual(t.released,t.right)
+  assert.deepEqual(t.errors,[])
+  ok('组件取定义尺寸，微调保留未动轴的变量，组合和拆组保持实际位置')
+}
 withStudio(async page=>{
   await adaptive(page)
   await positioning(page)
   await roundTrip(page)
   await editor(page)
+  await align(page)
 }).catch(e=>{console.error(e);process.exitCode=1})

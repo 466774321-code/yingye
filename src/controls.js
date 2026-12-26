@@ -546,6 +546,12 @@ function editLayer(t){
     if(owner)return
     const align=row(ed,'tools')
     for(const [name,key] of [['左对齐','left'],['水平居中','center'],['右对齐','right'],['顶对齐','top'],['垂直居中','middle'],['底对齐','bottom']]) action(align,name,()=>alignSelection(key))
+    if(refs.length>=3){
+      const spread=row()
+      action(spread,'横向等距',()=>alignSelection('spreadX'))
+      action(spread,'纵向等距',()=>alignSelection('spreadY'))
+    }
+    if(refs.some(r=>r.l.locked))help('锁定对象保持原位。对齐以锁定对象为准，分布时按锁定对象分段。')
     return
   }
   showDataBinding(t)

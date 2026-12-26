@@ -149,12 +149,14 @@ function duplicateLayers(){
   const refs=selectedRefs()
   if(!refs.length) return
   const remap=new Map()
-  const layers=newLayers(refs[0].list.filter(l=>chosen.includes(l.id)),remap)
+  const sources=refs[0].list.filter(l=>chosen.includes(l.id)),frames=editorFrames()
+  const layers=newLayers(sources,remap)
   refreshMotionCopies(layers,remap)
   const actions=copiedInteractions(slideNow().interactions,remap)
   const managed=flowOwner(refs[0])
-  for(const l of layers){
-    if(!managed){l.x+=16;l.y+=16}
+  for(const [i,l] of layers.entries()){
+    const frame=frames.get(sources[i].id)
+    if(!managed&&frame){l.x=frame.x+16;l.y=frame.y+16}
     l.locked=false
   }
   const draft=copyTree(slideNow())
@@ -175,11 +177,16 @@ function groupSelection(){
   if(flowOwner(refs[0]))return notify('请先将上层组合切回自由定位')
   const list=refs[0].list
   const layers=list.filter(t=>chosen.includes(t.id))
-  const b=bounds(layers.flatMap(l=>boxCorners(l)))
+  const frames=editorFrames()
+  if(layers.some(l=>!frames.has(l.id)))return notify('请先显示需要组合的图层')
+  const b=bounds(layers.flatMap(l=>boxCorners(frames.get(l.id))))
   const g={type:'group',id:uid(),name:'组合',...b,viewW:b.w,viewH:b.h,children:layers}
   mutate(()=>{
     const pos=list.indexOf(layers.at(-1))-layers.length+1
-    for(const l of layers){l.x-=b.x;l.y-=b.y;list.splice(list.indexOf(l),1)}
+    for(const l of layers){
+      const frame=frames.get(l.id)
+      l.x=frame.x-b.x;l.y=frame.y-b.y;list.splice(list.indexOf(l),1)
+    }
     list.splice(pos,0,g)
     chosen=[g.id]
   })
@@ -194,32 +201,75 @@ function ungroupSelection(){
   const fixed=compiled?.flow?copyTree(g):g
   if(compiled?.flow)freezeFlow(fixed,compiled)
   const m=childrenMatrix(compiled||g)
+  const frames=new Map(compiled?.children.map(l=>[l.id,l]))
   const layers=fixed.children.map(raw=>{
-    const l=copyTree(raw)
-    const product=m.multiply(localMatrix(l)).translate(l.w/2,l.h/2)
+    const l=copyTree(raw),frame=frames.get(l.id)||l
+    if(m.is2D&&m.a===1&&m.b===0&&m.c===0&&m.d===1&&(compiled?.opacity??g.opacity??1)===1){
+      l.x=frame.x+m.e;l.y=frame.y+m.f
+      return l
+    }
+    l.w=frame.w;l.h=frame.h
+    const product=m.multiply(localMatrix(frame)).translate(l.w/2,l.h/2)
     product.e-=l.w/2;product.f-=l.h/2
-    Object.assign(l,{x:0,y:0,rotate:0,flipH:false,flipV:false,opacity:(g.opacity??1)*(l.opacity??1)})
+    Object.assign(l,{x:0,y:0,rotate:0,flipH:false,flipV:false,opacity:(compiled?.opacity??g.opacity??1)*(frame.opacity??1)})
     delete l.matrix
     if(l.type==='group'){l.viewW??=l.w;l.viewH??=l.h}
     return applyMatrix(l,{m:product,ox:l.w/2,oy:l.h/2})
   })
   mutate(()=>{list.splice(list.indexOf(g),1,...layers);chosen=layers.map(l=>l.id)})
 }
-function alignSelection(axis){
-  if(flowOwner(layerRef(chosen[0])))return notify('请在上层组合中选择对齐方式')
-  const items=selectedRefs().filter(r=>!r.l.locked).map(r=>r.l)
-  if(!items.length) return
-  const b=items.length>1?bounds(items.flatMap(l=>boxCorners(l))):{x:0,y:0,w:W,h:H}
-  mutate(()=>{
-    for(const l of items){
-      if(axis==='left') l.x=b.x
-      if(axis==='center') l.x=b.x+(b.w-l.w)/2
-      if(axis==='right') l.x=b.x+b.w-l.w
-      if(axis==='top') l.y=b.y
-      if(axis==='middle') l.y=b.y+(b.h-l.h)/2
-      if(axis==='bottom') l.y=b.y+b.h-l.h
+// Editing happens in the siblings' coordinate space. The measured frames
+// include component defaults and design tokens. Write only the moved axis.
+function editorFrames(){
+  const map=new Map()
+  walk(activePage.layers,l=>map.set(l.id,l))
+  return map
+}
+function alignSelection(action){
+  const refs=selectedRefs()
+  if(flowOwner(refs[0]))return notify('请在上层组合中选择对齐方式')
+  const frames=editorFrames(),items=[]
+  for(const {l} of refs){
+    const frame=frames.get(l.id)
+    if(!frame)continue
+    if(frame.type==='line'&&frame.from&&frame.to)return notify('连接线跟随端点，请只选择需要移动的对象')
+    items.push({l,frame,b:bounds(boxCorners(frame))})
+  }
+  if(items.length<2)return
+  const horizontal=['left','center','right','spreadX'].includes(action)
+  const axis=horizontal?'x':'y',size=horizontal?'w':'h'
+  const moves=[]
+  function place({l,frame,b},at){
+    const delta=at-b[axis]
+    if(!l.locked&&Math.abs(delta)>1e-6)moves.push({l,value:frame[axis]+delta})
+  }
+  if(action==='spreadX'||action==='spreadY'){
+    if(items.length<3)return
+    items.sort((a,b)=>a.b[axis]-b.b[axis])
+    // Locked siblings split a row into independent spans. Calculate every
+    // gap first, so an impossible span leaves the entire selection untouched.
+    let start=0
+    for(let end=1;end<items.length;end++){
+      if(end!==items.length-1&&!items[end].l.locked)continue
+      const first=items[start].b
+      let at=first[axis]+first[size],space=items[end].b[axis]-at
+      for(let i=start+1;i<end;i++)space-=items[i].b[size]
+      if(space<-.00001)return notify('等距排列空间不足，请先拉开首尾或锁定的对象')
+      const gap=Math.max(0,space)/(end-start)
+      for(let i=start+1;i<end;i++){
+        place(items[i],at+gap)
+        at+=gap+items[i].b[size]
+      }
+      start=end
     }
-  })
+  }else{
+    const locked=items.filter(t=>t.l.locked),targets=locked.length?locked:items
+    const start=Math.min(...targets.map(t=>t.b[axis]))
+    const end=Math.max(...targets.map(t=>t.b[axis]+t.b[size]))
+    const ratio=({left:0,top:0,center:.5,middle:.5,right:1,bottom:1})[action]
+    for(const item of items)place(item,start+(end-start-item.b[size])*ratio)
+  }
+  if(moves.length)mutate(()=>{for(const {l,value} of moves)l[axis]=value})
 }
 function selectionItem(id){return nodesOf(activePage).find(n=>n.layer.id===id)}
 let motionFocus={id:null,index:0}
@@ -332,7 +382,8 @@ function pointerDown(e){
   if(managed&&(mode==='move'||mode==='resize'))return
   const parentInverse=parent?childrenSpace(parent.id).inverse():new DOMMatrix()
   const origin=transformPoint(parentInverse,p.x,p.y)
-  const starts=refs.map(r=>({...r.l,...(managed?byId(managed.children,r.l.id):null)}))
+  const frames=editorFrames()
+  const starts=refs.map(r=>({...r.l,...frames.get(r.l.id)}))
   gesture={origin,starts,refs,parentInverse,mode,handle,drag:false}
   $('stage').setPointerCapture(e.pointerId)
   e.preventDefault()
@@ -436,8 +487,14 @@ function nudge(dx,dy){
     if(delta&&refs.length===1)shiftLayer(Math.sign(delta))
     return
   }
+  const frames=editorFrames()
   remember('nudge'+chosen.join())
-  for(const {l} of refs){l.x+=dx;l.y+=dy}
+  for(const {l} of refs){
+    const frame=frames.get(l.id)
+    if(!frame)continue
+    if(dx)l.x=frame.x+dx
+    if(dy)l.y=frame.y+dy
+  }
   refresh()
 }
 $('stage').onpointerdown=pointerDown
