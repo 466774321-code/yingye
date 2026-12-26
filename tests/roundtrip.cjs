@@ -11,7 +11,83 @@ const input={name:'重开测试',master:[{type:'text',id:'foot',text:'共享底�
  {type:'table',id:'grid',x:720,y:140,w:440,h:290,rows:[['地区','数量'],['甲',0],['乙','—']]}]},
  {id:'two',type:'canvas',title:'说明',master:false,notes:'返回',layers:[
  {type:'text',id:'back',text:'返回首页',x:100,y:200,w:350,h:60,size:24,jump:'one'}]}]}
+async function imagesAndTransforms(page){
+  const result=await page.evaluate(async()=>{
+    const api=Yingye,c=canvasOf(711,540),ctx=c.getContext('2d')
+    const g=ctx.createLinearGradient(0,0,c.width,c.height)
+    g.addColorStop(0,'#036c9f88');g.addColorStop(1,'#ff369e')
+    ctx.fillStyle=g;ctx.fillRect(16,8,c.width-24,c.height-16)
+    const src=c.toDataURL('image/webp')
+    const p={name:'图片格式',assets:{photo:src},slides:[
+      {id:'one',type:'canvas',layers:[
+        {type:'image',id:'frame',x:40,y:30,w:500,h:380,fit:'contain',src:'photo'},
+        {type:'rect',id:'fill',x:581,y:30,w:510,h:410,pictureFill:'photo'}]},
+      {id:'two',type:'canvas',layers:[{type:'image',id:'focus',x:90,y:70,w:378,h:412,focusX:.22,fit:'cover',src:'photo'}]}
+    ]}
+    const original=JSON.stringify(p)
+    window.webpProject=p
+    const report=api.planExport(p),file=await api.exportPptx(p)
+    const round=await api.auditRoundTrip(p,file),loaded=(await api.importPptx(file)).project
+    const zip=await JSZip.loadAsync(file)
+    const images=zip.file(/^ppt\/media\/.*\.png$/)
+    const img=await getImage(Object.values(loaded.assets)[0],new Map()).promise
+    ctx.clearRect(0,0,c.width,c.height)
+    ctx.drawImage(img,0,0)
+    ctx.fillStyle='#ffe000';ctx.fillRect(710,539,1,1)
+    zip.file(images[0].name,c.toDataURL().split(',')[1],{base64:true})
+    const changed=await api.auditRoundTrip(p,await zip.generateAsync({type:'blob'}))
+    return {same:JSON.stringify(p)===original,errors:round.issues,pngs:images.length,ok:round.ok,
+      notices:report.diagnostics.filter(d=>d.code==='WEBP_TO_PNG').length,frames:loaded.slides.map(s=>s.layers[0]).map(l=>[l.fit,l.w,l.h,l.focusX]),
+      edits:changed.issues.filter(v=>v.code==='RESOURCE_CHANGED').map(v=>v.objectId).sort()}
+  })
+  assert.ok(result.same&&result.ok,JSON.stringify(result.errors))
+  assert.deepEqual(result.errors,[])
+  assert.equal(result.pngs,1)
+  assert.equal(result.notices,3)
+  assert.deepEqual(result.frames,[['contain',500,380,undefined],['cover',378,412,.22]])
+  assert.deepEqual(result.edits,['fill','focus','frame'])
+  await exportPptx(page,file('webp.pptx'),'webpProject')
+  ok('跨页 WebP 与形状填充共享一张 PNG，半透明像素、焦点与取景框两轮回读不变，替换边角一个像素能定位三处引用')
+  const xf=await page.evaluate(async()=>{
+    const api=Yingye
+    const p={name:'原生方向',master:[{type:'text',id:'hide',text:'隐藏的母版文字',x:40,y:30,w:360,h:70}],
+      slides:[{id:'one',type:'canvas',master:false,layers:[
+      {type:'chart',id:'stats',alt:'柱状图说明',x:110,y:140,w:440,h:330,rotate:26,flipH:true,data:[['数量',1],['合计',2]]},
+      {type:'table',id:'cells',x:740,y:190,w:420,h:240,rotate:-30,flipV:true,rows:[['行','数字'],['Alpha',2]]}
+    ]}]}
+    window.chartFrames=p
+    const file=await api.exportPptx(p),loaded=(await api.importPptx(file)).project
+    const check=await api.auditRoundTrip(p,file)
+    const zip=await JSZip.loadAsync(file),path='ppt/slides/slide1.xml'
+    const xml=xmlDoc(await zip.file(path).async('string'))
+    const frame=child(desc(xml,'graphicFrame'),'xfrm')
+    frame.setAttribute('flipH','true')
+    xml.documentElement.setAttribute('showMasterSp','false')
+    zip.file(path,xmlSerializer.serializeToString(xml))
+    const external=(await api.importPptx(await zip.generateAsync({type:'blob'}))).project.slides[0]
+    frame.removeAttribute('flipH')
+    zip.file(path,xmlSerializer.serializeToString(xml))
+    const changed=await api.auditRoundTrip(p,await zip.generateAsync({type:'blob'}))
+    const kind=mode=>api.planExport(p,{mode}).pages[0].objects.map(o=>[o.kind,o.features])
+    const explicit=api.planExport(p,{mode:'visual',requires:[{slideId:'one',objectId:'cells',ability:'editCells'}]})
+    return {external:[external.master,external.layers[0].flipH],
+      layers:loaded.slides[0].layers.map(l=>[l.type,l.rotate,l.flipH,l.flipV,l.alt]),ok:check.ok,
+      before:check.issues.filter(i=>i.code==='TRANSFORM_CHANGED'),after:changed.issues.filter(i=>i.code==='TRANSFORM_CHANGED').map(i=>i.objectId),
+      balanced:kind('balanced'),visual:kind('visual'),blocked:!explicit.canExport}
+  })
+  assert.ok(xf.ok&&xf.blocked)
+  assert.deepEqual(xf.layers,[['chart',26,true,false,'柱状图说明'],['table',330,false,true,undefined]])
+  assert.deepEqual(xf.external,[false,true])
+  assert.deepEqual(xf.before,[])
+  assert.deepEqual(xf.after,['stats'])
+  assert.deepEqual(xf.balanced,[['approx',['editData']],['approx',['editCells']]])
+  assert.deepEqual(xf.visual,[['raster',[]],['raster',[]]])
+  await exportPptx(page,file('transforms.pptx'),'chartFrames')
+  await exportPptx(page,file('visual.pptx'),'chartFrames',{mode:'visual'})
+  ok('图表旋转、翻转、替代文字与表格方向可回读，翻转被移除时提示，视觉优先的转图遵守可编辑要求')
+}
 async function tests(page){
+  await imagesAndTransforms(page)
   const data=await page.evaluate(async p=>{
     const api=Yingye,blob=await api.exportPptx(p),plan=api.planExport(p),s=JSON.stringify(p)
     const report=await api.auditRoundTrip(p,blob)
@@ -75,7 +151,7 @@ async function tests(page){
     const api=Yingye,p=api.prepareProject({name:'取景',slides:[{type:'canvas',layers:[
       {id:'contained',type:'image',src:'lake',fit:'contain',x:50,y:50,w:250,h:520,focusY:.15,rotate:10},
       {id:'covered',type:'image',src:'lake',fit:'cover',x:350,y:40,w:180,h:420,focusX:.3},
-      {id:'volume',type:'model3d',x:600,y:20,w:590,h:640}
+      {id:'volume',type:'model3d',x:600,y:20,w:590,h:640,rotate:12,flipH:true}
     ]}]})
     const file=await api.exportPptx(p),report=await api.auditRoundTrip(p,file)
     const items=(await api.importPptx(file)).project.slides[0].layers
@@ -87,9 +163,10 @@ async function tests(page){
     const changed=(await api.importPptx(await zip.generateAsync({type:'blob'}))).project.slides[0].layers[0]
     const online={name:'可操作',slides:[{type:'canvas',layers:[{type:'webview',id:'local',x:0,y:0,w:600,h:300,html:'<button>Secret local HTML</button>'}]}]}
     const live=await api.auditRoundTrip(online,null,{target:'officeBundle'}),staticReport=await api.auditRoundTrip(online)
-    return {frames:items.map(l=>[l.w,l.h,l.focusX,l.focusY]),issues:report.issues,assets:report.cycles[0]?.summary?.assets,changed:changed.x,live,staticReport}
+    return {modelPose:[items[2].rotate,items[2].flipH],frames:items.map(l=>[l.w,l.h,l.focusX,l.focusY]),issues:report.issues,assets:report.cycles[0]?.summary?.assets,changed:changed.x,live,staticReport}
   })
   assert.deepEqual(frame.issues,[])
+  assert.deepEqual(frame.modelPose,[12,true])
   assert.deepEqual(frame.frames,[[250,520,undefined,.15],[180,420,.3,undefined],[590,640,undefined,undefined]])
   assert.equal(frame.assets,3);assert.ok(Math.abs(frame.changed-321)<.01)
   assert.ok(frame.live.ok,JSON.stringify(frame.live.issues))

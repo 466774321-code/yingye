@@ -5,6 +5,7 @@ const child=(el,name)=>childrenNamed(el,name)[0]
 const desc=(el,name)=>el?.getElementsByTagNameNS('*',name)[0]
 const attr=(el,k,fallback='')=>el?.getAttribute(k)??fallback
 const num=(el,k,fallback=0)=>Number(attr(el,k,fallback))
+const xmlFlag=(el,k)=>['1','true'].includes(attr(el,k))
 const relId=el=>el?.getAttributeNS(relNS,'id')
 function partName(base,file){
   const result=file.startsWith('/')?[]:base.split('/').slice(0,-1)
@@ -95,7 +96,7 @@ function readImportedText(xml,theme,scale){
       const fill=fromOOXMLFill(pr,theme)
       const t={text:child(r,'t')?.textContent||'',font:f,size:Math.max(1,num(pr,'sz',2400)*scale/75),
         color:fill.color||theme.tx1||'#222222',spacing:num(pr,'spc')*scale/75,
-        bold:['true','1'].includes(attr(pr,'b')),italic:['true','1'].includes(attr(pr,'i')),underline:attr(pr,'u','none')!=='none'}
+        bold:xmlFlag(pr,'b'),italic:xmlFlag(pr,'i'),underline:attr(pr,'u','none')!=='none'}
       if(!common.size) common={...t,gradient:fill.gradient,fillOpacity:child(pr,'noFill')?0:fill.color?fill.fillOpacity:1,
         stroke:readStroke(pr,theme,scale/9525),...readEffects(pr,scale/9525)}
       runs.push(t)
@@ -251,8 +252,8 @@ async function importPptx(file){
     const result={type:'chart',chartType:type,series:seriesNames,data,...labelStyle(style),
       ink:type==='pie'?undefined:fromOOXMLFill(style,theme).color,palette:colors,accent:colors[0],
       legend:!!legend,legendPosition:attr(child(legend,'legendPos'),'val')==='t'?'top':'bottom',
-      labels:['showVal','showPercent','showCatName'].some(k=>['1','true'].includes(attr(desc(labels,k),'val'))),
-      percent:fmt.includes('%')||attr(desc(labels,'showPercent'),'val')==='1',
+      labels:['showVal','showPercent','showCatName'].some(k=>xmlFlag(desc(labels,k),'val')),
+      percent:fmt.includes('%')||xmlFlag(desc(labels,'showPercent'),'val'),
       axis:!!axis&&num(child(axis,'delete'),'val')===0}
     if(/^0(?:\.0{1,6})?%?$/.test(fmt))result.decimals=fmt.split('.')[1]?.replace('%','').length||0
     if(scatter){
@@ -414,7 +415,7 @@ async function importPptx(file){
         const off=child(xf,'off'),ext=child(xf,'ext')
         const name=attr(nv,'name'),id=attr(nv,'id',uid())
         const b={name,id:objectKey(id),x:num(off,'x')*sx,y:num(off,'y')*sy,w:Math.max(.01,num(ext,'cx')*sx),h:Math.max(.01,num(ext,'cy')*sy),
-          rotate:num(xf,'rot')/6e4,flipH:!!num(xf,'flipH'),flipV:!!num(xf,'flipV')}
+          rotate:num(xf,'rot')/6e4,flipH:xmlFlag(xf,'flipH'),flipV:xmlFlag(xf,'flipV')}
         if(attr(nv,'descr'))b.alt=attr(nv,'descr')
         if(!doingMaster&&animation.has(id)) storeEffects(b,animation.get(id))
         if(name.startsWith('!!')) b.morph=name.slice(2)||undefined
@@ -578,7 +579,7 @@ async function importPptx(file){
     const transition=timing?.firstElementChild?.localName
     const advance=timing?.hasAttribute('advTm')?num(timing,'advTm'):undefined
     const duration=Number(timing?.getAttributeNS('http://schemas.microsoft.com/office/powerpoint/2010/main','dur'))
-    slides.push({id:pageId,...(interactions.length?{interactions}:{}),title:attr(desc(page,'cSld'),'name'),type:'canvas',master:attr(page.documentElement,'showMasterSp')==='0'?false:undefined,bg:fromOOXMLFill(desc(page,'bgPr'),theme).color||theme.bg1||'#FFFFFF',layers,notes,
+    slides.push({id:pageId,...(interactions.length?{interactions}:{}),title:attr(desc(page,'cSld'),'name'),type:'canvas',master:['0','false'].includes(attr(page.documentElement,'showMasterSp'))?false:undefined,bg:fromOOXMLFill(desc(page,'bgPr'),theme).color||theme.bg1||'#FFFFFF',layers,notes,
       advance:advance>=0&&advance<=3600000?advance:undefined,duration:duration>0?duration:undefined,
       advanceOnClick:['0','false'].includes(attr(timing,'advClick'))?false:undefined,
       direction:({l:'left',r:'right',u:'up',d:'down'})[attr(timing?.firstElementChild,'dir')],

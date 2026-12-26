@@ -24,7 +24,32 @@ function presentationNotes(slide,layers,p){
   })
   return [slide.notes,...sources].filter(Boolean).join('\n')
 }
-function auditContent(before,after,plan,add){
+// PowerPoint receives a PNG for each WebP. Accept only a pixel-identical
+// rendition, including its alpha channel. Compare in tiles to bound scratch
+// space independently of the source dimensions or PNG encoder.
+async function sameImagePixels(original,recovered){
+  const pool=new Map()
+  const [a,b]=await Promise.all([original,recovered].map(src=>getImage(src,pool).promise))
+  if(!a||!b||a.naturalWidth!==b.naturalWidth||a.naturalHeight!==b.naturalHeight)return false
+  const w=a.naturalWidth,h=a.naturalHeight
+  if(!w||!h)return false
+  const c=canvasOf(Math.min(w,512),Math.min(h,512)),ctx=c.getContext('2d',{willReadFrequently:true})
+  const read=(img,x,y,dx,dy)=>{
+    ctx.clearRect(0,0,dx,dy)
+    ctx.drawImage(img,x,y,dx,dy,0,0,dx,dy)
+    return new Uint32Array(ctx.getImageData(0,0,dx,dy).data.buffer)
+  }
+  try{
+    for(let y=0;y<h;y+=c.height)for(let x=0;x<w;x+=c.width){
+      const dx=Math.min(c.width,w-x),dy=Math.min(c.height,h-y)
+      const p=read(a,x,y,dx,dy),q=read(b,x,y,dx,dy)
+      for(let i=0;i<p.length;i++)if(p[i]!==q[i])return false
+    }
+    return true
+  }finally{c.width=c.height=1}
+}
+async function auditContent(before,after,plan,add){
+  const conversions=new Map()
   const totals={pages:before.slides.length,objects:0,matched:0,text:0,tables:0,charts:0,assets:0,links:0,clicks:0,posters:0,raster:0}
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
   const bytes=data=>typeof data==='string'?data.replace(/^data:[^,]+,/,''):null
@@ -72,6 +97,11 @@ function auditContent(before,after,plan,add){
       if(want.kind==='approx')report('APPROXIMATION','预检标明此对象为近似还原',id,'warning')
       else if(['x','y','w','h'].some(k=>Math.abs(item.box[k]-box[k])>1))
         report('GEOMETRY_CHANGED','回读包围框偏差超过 1 像素',id,'warning')
+      if(!l.matrix&&['chart','table','model3d','text','image','media','group'].includes(l.type)){
+        const angle=Math.abs(rot(l.rotate||0)-rot(r.rotate||0))
+        if(Math.min(angle,21600000-angle)>1||!!l.flipH!==!!r.flipH||!!l.flipV!==!!r.flipV)
+          report('TRANSFORM_CHANGED','回读旋转或翻转方向发生变化',id,'warning')
+      }
       if(l.type==='text'){
         totals.text++
         if(normal(l.text)!==normal(r.text)){
@@ -95,13 +125,20 @@ function auditContent(before,after,plan,add){
       }
       if(l.type==='media'&&((l.mediaDelay||0)!==(r.mediaDelay||0)||!!l.autoplay!==!!r.autoplay))
         report('PLAYBACK_CHANGED','媒体起播规则发生变化',id)
-      function resource(original,recovered){
+      async function resource(original,recovered){
         totals.assets++
-        if(!original||!recovered||bytes(original)!==bytes(recovered))report('RESOURCE_CHANGED','内嵌资源缺失或字节发生变化',id)
+        if(original&&recovered&&bytes(original)===bytes(recovered))return
+        if(original?.startsWith('data:image/webp;')&&recovered?.startsWith('data:image/png;')){
+          if(!conversions.has(original))conversions.set(original,new Map())
+          const matches=conversions.get(original)
+          if(!matches.has(recovered))matches.set(recovered,await sameImagePixels(original,recovered))
+          if(matches.get(recovered))return
+        }
+        report('RESOURCE_CHANGED','内嵌资源缺失或内容发生变化',id)
       }
-      if(l.type==='image'||l.pictureFill)resource(l.resolved,r.resolved)
-      if(l.type==='media'){resource(l.src,r.src);resource(l.poster,r.poster)}
-      if(l.type==='model3d')resource(modelInfo(l).data,modelInfo(r).data)
+      if(l.type==='image'||l.pictureFill)await resource(l.resolved,r.resolved)
+      if(l.type==='media'){await resource(l.src,r.src);await resource(l.poster,r.poster)}
+      if(l.type==='model3d')await resource(modelInfo(l).data,modelInfo(r).data)
     }
     for(const id of actual.keys())if(!seen.has(id))report('EXTRA_OBJECT','回读增加了对象',id,'warning')
   }
@@ -134,7 +171,7 @@ async function auditRoundTrip(input=project,artifact=null,options={}){
       const restored=await importPptx(blob)
       cycle.importWarnings=restored.warnings.length
       if(cycle.importWarnings)add('warning','IMPORT_WARNING','导入器给出 '+cycle.importWarnings+' 条兼容提示，请检查导入结果')
-      cycle.summary=auditContent(before,restored.project,plan,add)
+      cycle.summary=await auditContent(before,restored.project,plan,add)
       cycle.ok=!issues.some(v=>v.pass===pass&&v.severity==='error')
       before=restored.project
       if(!cycle.ok)break

@@ -5,7 +5,7 @@ function nativeModel(pic,layer,relation){
   const {unit,offset,rotation}=modelInfo(layer)
   const id=pic.match(/<p:cNvPr id="(\d+)"/)[1]
   const raster=pic.match(/r:embed="([^"]+)"/)[1]
-  const geometry=pic.match(/<a:xfrm[^>]*>([\s\S]*?)<\/a:xfrm>/)[1]
+  const geometry=pic.match(/<a:xfrm[^>]*>[\s\S]*?<\/a:xfrm>/)[0].replaceAll('a:xfrm','p:xfrm')
   const ext=geometry.match(/<a:ext [^>]+\/>/)[0]
   let model=modelXML.replace('rId2',relation).replace('rId3',raster)
     .replace(/<a:ext [^>]+\/>/,ext)
@@ -22,7 +22,7 @@ function nativeModel(pic,layer,relation){
   const viewport=Math.round(height*(unit?1.57:5418665/3190252))
   model=model.replace(/viewportSz="\d+"/,'viewportSz="'+viewport+'"')
   const ns='http://schemas.microsoft.com/office/drawing/2017/model3d'
-  return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:am3d="${ns}" Requires="am3d"><p:graphicFrame><p:nvGraphicFramePr>${nameXML(layer,id)}<p:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm>${geometry}</p:xfrm><a:graphic><a:graphicData uri="${ns}">${model}</a:graphicData></a:graphic></p:graphicFrame></mc:Choice><mc:Fallback>${pic}</mc:Fallback></mc:AlternateContent>`
+  return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:am3d="${ns}" Requires="am3d"><p:graphicFrame><p:nvGraphicFramePr>${nameXML(layer,id)}<p:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>${geometry}<a:graphic><a:graphicData uri="${ns}">${model}</a:graphicData></a:graphic></p:graphicFrame></mc:Choice><mc:Fallback>${pic}</mc:Fallback></mc:AlternateContent>`
 }
 // PptxGenJS owns the package, charts and embedded workbooks. We write the
 // DrawingML for editable slide objects, which also gives each a stable target.
@@ -175,7 +175,7 @@ function tableXML(l,id,opacity=1){
   return '<p:graphicFrame><p:nvGraphicFramePr>'+nameXML(l,id)+'<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'+
     transformXML(l).replaceAll('a:xfrm','p:xfrm')+'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/>'+grid+body+'</a:tbl></a:graphicData></a:graphic></p:graphicFrame>'
 }
-function assetWriter(zip,extensions,files){
+function assetWriter(zip,extensions,files,converted){
   const rels=new Map()
   function attach(data,ext,mime,type){
     if(!files.has(data)){
@@ -192,11 +192,16 @@ function assetWriter(zip,extensions,files){
     return rels.get(key).id
   }
   function imageId(src,images){
-    const img=images.get(src)
     if(src.startsWith('data:image/webp')){
-      const c=canvasOf(img.naturalWidth,img.naturalHeight)
-      c.getContext('2d').drawImage(img,0,0)
-      src=c.toDataURL('image/png')
+      if(!converted.has(src)){
+        const img=images.get(src),c=canvasOf(img.naturalWidth,img.naturalHeight)
+        c.getContext('2d').drawImage(img,0,0)
+        const png=c.toDataURL('image/png')
+        c.width=c.height=1
+        if(!png.startsWith('data:image/png;base64,'))throw Error('WebP 转换 PNG 失败，请检查图片尺寸')
+        converted.set(src,png)
+      }
+      src=converted.get(src)
     }
     const [prefix,data]=src.split(',')
     const ext=prefix.includes('png')?'png':'jpeg'
@@ -248,6 +253,8 @@ function exportPolicy(l,mode='balanced'){
   if(mode==='visual'&&(l.type==='text'&&l.pictureFill||l.warp||l.reflection||l.glow||l.type==='text'&&l.stroke)) reasons.push('艺术字外观优先')
   if(mode==='visual'&&l.blur) reasons.push('模糊兼容性')
   if(mode==='visual'&&l.type==='chart') reasons.push('图表外观优先')
+  if(l.type==='table'&&(l.rotate||l.flipH||l.flipV))reasons.push('部分阅读器会忽略表格的旋转或翻转')
+  if(l.type==='chart'&&(l.flipH||l.flipV))reasons.push('部分阅读器会忽略图表的翻转')
   if(mode==='visual'&&l.gradient?.type==='radial') reasons.push('径向渐变外观优先')
   if(!reasons.length) return {kind:'native'}
   const keep=needsObject(l,mode)
@@ -430,7 +437,7 @@ async function finishNative(blob,p,pages,office,checkpoint){
   const zip=await JSZip.loadAsync(blob)
   await checkpoint('normalize')
   await normalizeParts(zip,p,checkpoint)
-  const extensions=new Map(),files=new Map(),frameCache=new Map()
+  const extensions=new Map(),files=new Map(),frameCache=new Map(),converted=new Map()
   const webWriter=office&&webExtensionWriter(zip,office)
   for(const [i,page] of pages.entries()){
     await checkpoint('native',i,pages.length)
@@ -439,7 +446,7 @@ async function finishNative(blob,p,pages,office,checkpoint){
     const path='ppt/'+folder+'/'+stem+'.xml'
     const relPath='ppt/'+folder+'/_rels/'+stem+'.xml.rels'
     let [xml,rels]=await Promise.all([zip.file(path).async('string'),zip.file(relPath).async('string')])
-    const writer=assetWriter(zip,extensions,files)
+    const writer=assetWriter(zip,extensions,files,converted)
     const webRelations=[]
     const {layers,ids,images}=page
     const charts=new Map()
@@ -481,6 +488,13 @@ async function finishNative(blob,p,pages,office,checkpoint){
         if(!frame) throw Error('未找到图表 '+l.id)
         const nv=frame.getElementsByTagNameNS(mainP,'cNvPr')[0]
         nv.setAttribute('id',id);nv.setAttribute('name',l.morph?'!!'+l.morph:layerTitle(l))
+        if(l.alt)nv.setAttribute('descr',l.alt)
+        // PptxGenJS positions charts but does not put their 2D orientation on
+        // the graphic frame. Use the same units as the native table writer.
+        const xf=child(frame,'xfrm')
+        if(l.rotate)xf.setAttribute('rot',rot(l.rotate))
+        if(l.flipH)xf.setAttribute('flipH','1')
+        if(l.flipV)xf.setAttribute('flipV','1')
         return xmlSerializer.serializeToString(frame)
       }
       if(l.type==='line') return lineXML(l,id,a,ids)
@@ -560,7 +574,7 @@ async function finishNative(blob,p,pages,office,checkpoint){
         const key=keys.get(nv.getAttribute('id'))
         if(!key)continue
         const marker=extend(nv,'object',key,mainA,'a')
-        if(pictures.has(key))flows.push(markPictureFrame(nv.parentNode.parentNode,marker,pictures.get(key),frameCache))
+        if(pictures.has(key))flows.push(markPictureFrame(nv.parentNode.parentNode,marker,pictures.get(key),frameCache,converted))
         if(textFrames.has(key))flows.push(markTextFlow(nv.parentNode.parentNode,marker,textFrames.get(key)))
         if(triggerIds.has(key))marker.setAttribute('triggerId',triggerIds.get(key))
         if(paths.has(key)&&globalThis.crypto?.subtle)pending.push([nv.parentNode.parentNode,marker,paths.get(key)])

@@ -80,6 +80,8 @@ function deliveryPlan(input,options,validated){
         else issue(requireInteractive?'error':'warning','INTERACTION_LOST',description,l.id,alts)
       }
       if(native){
+        if(l.type!=='model3d'&&(imageFor(l)||(l.pictureFill?l.resolved:''))?.startsWith('data:image/webp;'))
+          issue('info','WEBP_TO_PNG','WebP 将转为 PNG 嵌入，回读按像素核对',l.id)
         const key={text:l.pathParts?'':'editText',chart:'editData',table:'editCells',formula:'editFormula',rect:'editShape',ellipse:'editShape',path:'editShape',line:'editShape',image:'replaceImage'}[l.type]
         if(key)features.push(key)
         if(l.pathParts)issue('info','TEXT_SPLIT','沿路径排列的文字分为多个字形，不能整段编辑',l.id)
@@ -261,7 +263,7 @@ async function verifyExport(artifact,{plan,evidence,signal}={}){
     const fail=reason=>errors.push('第 '+(index+1)+' 页 '+reason)
     if(s?.slideId&&s.slideId!==slideId)fail('页面 ID 与预检不一致')
     const {byShape,byKey,objects}=await inspectShapes(page,rels,fail)
-    const master=attr(page.documentElement,'showMasterSp')!=='0'&&s?.objects.some(o=>o.master)?await pageMaster(page,rels,fail):null
+    const master=s?.objects.some(o=>o.master)?await pageMaster(page,rels,fail):null
     const triggers=[],times=new Set()
     for(const t of page.getElementsByTagNameNS(mainP,'cTn')){
       const id=attr(t,'id')

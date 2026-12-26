@@ -67,14 +67,15 @@ async function pictureStamp(shape,info,src,cache){
   if(!xf||!src)return
   if(!cache.has(src))cache.set(src,contentId(src))
   const crop=desc(shape,'srcRect')
-  return contentId([info,await cache.get(src),...['rot','flipH','flipV'].map(k=>attr(xf,k)),
+  return contentId([info,await cache.get(src),attr(xf,'rot'),...['flipH','flipV'].map(k=>xmlFlag(xf,k)?'1':''),
     ...['x','y'].map(k=>attr(child(xf,'off'),k)),...['cx','cy'].map(k=>attr(child(xf,'ext'),k)),
     ...['l','t','r','b'].map(k=>attr(crop,k))])
 }
-async function markPictureFrame(shape,marker,l,cache){
+async function markPictureFrame(shape,marker,l,cache,converted){
   if(!globalThis.crypto?.subtle||l.crop||l.fit==='fill'||l.type==='model3d'&&shape.localName!=='graphicFrame')return
-  const src=imageFor(l)
-  if(!src||src.startsWith('data:image/webp'))return
+  // Bind the frame to the bytes in the package, including a WebP's PNG rendition.
+  const input=imageFor(l),src=converted.get(input)??input
+  if(!src)return
   const {x,y,w,h,fit,focusX,focusY}=l
   const info=JSON.stringify({v:1,x,y,w,h,fit,focusX,focusY})
   const hash=await pictureStamp(shape,info,src,cache)
