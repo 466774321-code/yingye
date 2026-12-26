@@ -466,10 +466,13 @@ function compileLayers(input,projectData={},dest={}){
       l.fit='fill'
     }
     if(l.type==='model3d'&&!l.model&&!headphones) throw Error('请嵌入本地 GLB 模型')
+    if(l.type==='model3d'&&!['native','poster'].includes(officePreview(l)))throw Error('PowerPoint 三维首帧设置无效')
     if(l.type==='model3d'&&l.model){
       modelAngles(l.model.rotation)
       modelTools.checkLighting(l.model.lighting)
       if(l.model.sourceView!==undefined&&!validModelView(l.model.sourceView))throw Error('三维模型相机或视口无效')
+      const renderer=l.model.sourceRenderer
+      if(renderer!==undefined&&!validModelRenderer(renderer))throw Error('三维预览的渲染器信息无效')
       const {poster,data,unit,offset}=l.model
       if(!validPhoto(poster)||!/^Z2xURg[A-Za-z0-9+/=]+$/.test(data)||!positive(unit)||!Array.isArray(offset)||offset.length!==3||!offset.every(Number.isSafeInteger)) throw Error('请载入有效 GLB')
     }

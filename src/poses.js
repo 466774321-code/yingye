@@ -21,6 +21,15 @@ function modelView(info){
   if(!info.unit)return exampleView
   return info.sourceView??{mode:'window',...modelTools.modelCamera}
 }
+// A Three.js reflection map isn't available to the Office renderer.
+// Leave its optional cache empty for our GLBs. Legacy readers still get
+// the independent mc:Fallback picture, at the authored resolution.
+function officePreview(layer){
+  return layer.officePreview??(layer.model?'native':'poster')
+}
+function validModelRenderer(renderer){
+  return !!renderer&&[renderer.name,renderer.version].every(v=>typeof v==='string'&&v.length>0&&v.length<=256)
+}
 function validModelView(view){
   const coord=n=>Number.isSafeInteger(n)&&n>0&&n<=27273042316900
   return !!view&&coord(view.z)&&Number.isInteger(view.fov)&&view.fov>0&&view.fov<10800000&&
@@ -98,6 +107,7 @@ async function poseModel(model,rotation,{posterSize,lighting=model.lighting}={})
     // A fresh WebGL poster belongs to the studio camera, even when the
     // original PowerPoint model had a user-specified crop and projection.
     delete posed.sourceView
+    delete posed.sourceRenderer
     if(lighting==='classic')delete posed.lighting
     return posed
   }finally{viewer.dispose()}

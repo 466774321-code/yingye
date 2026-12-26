@@ -387,7 +387,7 @@ async function importPptx(file){
     async function tree(el){
       const result=[]
       for(let shape of el?.children||[]){
-        let formula,webview
+        let formula,webview,modelFallback
         if(shape.localName==='AlternateContent'){
           const choice=child(shape,'Choice')?.firstElementChild
           const math=desc(choice,'oMath')
@@ -401,7 +401,10 @@ async function importPptx(file){
               try{webview=readWebExtension(await getXml(relation.file))}catch{}
             }
           }
-          if(desc(choice,'model3d')||formula) shape=choice
+          if(desc(choice,'model3d')){
+            modelFallback=child(child(shape,'Fallback'),'pic')
+            shape=choice
+          }else if(formula)shape=choice
           else{
             shape=child(shape,'Fallback')?.firstElementChild||choice
             if(!webview)warn('扩展对象已使用兼容表示')
@@ -487,7 +490,10 @@ async function importPptx(file){
             else warn('表格中存在无法读取的合并单元格')
           }else if(model){
             const glb=rels.get(model.getAttributeNS(relNS,'embed'))?.file
-            const src=await embedded(rels.get(desc(model,'blip')?.getAttributeNS(relNS,'embed'))?.file)
+            const raster=child(model,'raster')
+            const imageOf=el=>embedded(rels.get(child(el,'blip')?.getAttributeNS(relNS,'embed'))?.file)
+            const cached=await imageOf(raster)
+            const src=cached||await imageOf(child(modelFallback,'blipFill'))
             const u=desc(model,'meterPerModelUnit'),pre=desc(model,'preTrans')
             if(!glb||!src||!zip.file(glb)){warn('未读取到完整 3D 资源');continue}
             const data=await zip.file(glb).async('base64')
@@ -504,9 +510,18 @@ async function importPptx(file){
             // Early decks predate frame stamps. Require both the original
             // identity and the old media naming scheme for these packages.
             const early=attr(marker,'key')&&!attr(marker,'frameStamp')&&!attr(marker,'frame')&&/^ppt\/media\/yy-\d+\.glb$/.test(glb)
+            const renderer={name:attr(raster,'rName'),version:attr(raster,'rVer')}
+            const oldCache=renderer.name==='Office3DRenderer'&&renderer.version==='16.0.8326'&&
+              (layer!==base||early)&&view&&sameModelView(modelView(info),view)
+            if(cached&&!oldCache){
+              layer.officePreview='poster'
+              if(validModelRenderer(renderer)&&renderer.name!=='Yingye')info.sourceRenderer=renderer
+            }
             if(!view)warn('三维相机或视口暂不支持，重新导出时将使用默认取景')
             else if((layer!==base||early)&&view.mode==='object'&&view.height===num(ext,'cx')&&
               view.z===exampleView.z&&view.fov===exampleView.fov&&view.size===Math.round(view.height*1.57)){
+              delete layer.officePreview
+              delete info.sourceRenderer
               warn('旧版映页三维模型已改用与预览一致的固定视口')
             }else if(!sameModelView(modelView(info),view))info.sourceView=view
             result.push(layer)

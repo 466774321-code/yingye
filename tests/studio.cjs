@@ -570,6 +570,51 @@ async function viewportChecks(page){
   ok(result.object&&result.example&&result.bad&&result.migrated,
     '仅升级旧版映页固定比例取景，保留外部模型和示例的自有视口，过滤无效参数')
 }
+async function modelPreviewChecks(page){
+  const stats=await page.evaluate(async()=>{
+    const p=structuredClone(window.rotating)
+    p.slides[1].layers[0].officePreview='poster'
+    const blob=await Yingye.exportPptx(p),zip=await JSZip.loadAsync(blob)
+    const back=await Yingye.importPptx(blob)
+    const audit=await Yingye.auditRoundTrip(p,blob)
+    const name=i=>'ppt/slides/slide'+i+'.xml'
+    const xml=await Promise.all([1,2].map(i=>zip.file(name(i)).async('string')))
+    const live=xmlDoc(xml[0]),cached=xmlDoc(xml[1])
+    const layer=i=>back.project.slides[i].layers[0]
+    const both=xml.every((src,i)=>{
+      const m=p.slides[i].layers[0].model,v=layer(i).model
+      return src.includes('<mc:Fallback><p:pic>')&&m.data===v.data&&m.poster===v.poster&&
+        officePreview(layer(i))===officePreview(p.slides[i].layers[0])
+    })
+    const cache=desc(cached,'raster')
+    const edited=async(i,src)=>{
+      zip.file(name(i),src)
+      const b=await zip.generateAsync({type:'blob'})
+      zip.file(name(i),xml[i-1])
+      return b
+    }
+    const altered=await edited(2,xml[1].replace(/<am3d:raster\b.*?<\/am3d:raster>/,''))
+    const check=await Yingye.auditRoundTrip(p,altered)
+    const missing=await edited(1,xml[0].replace(/<mc:Fallback>.*?<\/mc:Fallback>/,'<mc:Fallback/>'))
+    const broken=await Yingye.verifyExport(missing)
+    const third=await edited(2,xml[1].replace('rName="Yingye"','rName="Office &amp; Co"'))
+    const imported=await Yingye.importPptx(third)
+    const redo=await JSZip.loadAsync(await Yingye.exportPptx(imported.project))
+    const restored=await redo.file(name(2)).async('string')
+    const modified=structuredClone(p)
+    modified.slides[1].layers[0].model.poster=modified.slides[0].layers[0].model.poster
+    const diff=await Yingye.auditRoundTrip(modified,blob)
+    p.slides[0].layers[0].officePreview='unknown'
+    return {both,ok:audit.ok&&!back.warnings.length,native:!desc(live,'raster'),poster:attr(cache,'rName')==='Yingye',
+      changed:check.issues.some(v=>v.code==='MODEL_PREVIEW_CHANGED'),invalid:Yingye.validate(p).length>0,
+      altered:diff.issues.some(v=>v.code==='MODEL_POSTER_CHANGED'),external:restored.includes('rName="Office &amp; Co"'),
+      broken:!broken.ok&&broken.errors.some(e=>e.includes('兼容预览图'))}
+  })
+  ok(stats.ok&&stats.both&&stats.native&&stats.poster&&stats.external,
+    '原生首帧省略跨渲染器缓存，预览模式标明来源，两种模式都保留 GLB 和完整兼容图')
+  ok(stats.changed&&stats.invalid&&stats.broken&&stats.altered,
+    '识别三维首帧策略改变、无效设置、兼容图缺失及预览图像被替换')
+}
 async function poseChecks(page){
   const stats=await page.evaluate(async data=>{
     const api=Yingye
@@ -607,17 +652,18 @@ async function poseChecks(page){
   ok(stats.bytes&&stats.rotation.y===-120&&stats.rotation.z===6&&stats.rotation.x===12,'GLB 字节不变，三轴原生角度往返一致')
   assert.deepEqual(stats.widths,[900,1536,1536])
   await viewportChecks(page)
+  await modelPreviewChecks(page)
   const lighting=await page.evaluate(async()=>{
     const model=window.rotating.slides[0].layers[0].model
     const viewer=await modelViewer(model)
     const models=[]
     try{
-      for(const name of ['classic','studio','orbit','rim','classic']){
+      for(const name of ['classic','studio','orbit','rim','material','classic']){
         viewer.setLighting(name)
         models.push({...viewer.result(386),data:model.data})
       }
     }finally{viewer.dispose()}
-    const preset={name:'光源',slides:models.slice(1,4).map((model,i)=>({
+    const preset={name:'光源',slides:models.slice(1,-1).map((model,i)=>({
       id:'test'+i,type:'canvas',layers:[{type:'model3d',id:'obj',x:250,y:-80,w:880,h:880,model,fit:'contain',bleed:true}]
     }))}
     const file=await Yingye.exportPptx(preset)
@@ -637,19 +683,24 @@ async function poseChecks(page){
     const audit=await Yingye.auditRoundTrip(preset,changed)
     let invalid
     try{await Yingye.poseModel(model,{},{lighting:'missing'})}catch(e){invalid=e.message}
-    return {faces:new Set(models.map(m=>m.poster)).size,same:models[0].poster===models[4].poster,
+    return {faces:new Set(models.map(m=>m.poster)).size,same:models[0].poster===models.at(-1).poster,
       round:report.ok,lights:lights.length,rigs:layers.map(l=>l.model.lighting),decoded:layers.every(l=>l.model.data===model.data&&l.bleed),
       next:next.lighting,reset:!reset.lighting,changed:audit.issues.some(v=>v.code==='MODEL_LIGHT_CHANGED'),invalid}
   })
-  ok(lighting.faces===4&&lighting.same&&lighting.round&&lighting.lights===3&&lighting.decoded&&
+  ok(lighting.faces===5&&lighting.same&&lighting.round&&lighting.lights===3&&lighting.decoded&&
     lighting.next==='orbit'&&lighting.reset&&lighting.changed&&lighting.invalid?.includes('布光')&&
-    lighting.rigs.join(',')==='studio,orbit,rim','四种布光可切换，原生点光源与出血设置往返保留，外部灯光修改能定位')
+    lighting.rigs.join(',')==='studio,orbit,rim,material','五种布光可切换，原生点光源与出血设置往返保留，外部灯光修改能定位')
   ok(stats.invalid.length===3&&stats.invalid.every(t=>t.includes('预览边长')),'自定模型封面分辨率，导回后转面沿用分辨率并拒绝无效边长')
   await exportPptx(page,file('poses.pptx'),'rotating')
   const zip=await JSZip.loadAsync(fs.readFileSync(file('poses.pptx')))
   ok(Object.keys(zip.files).filter(p=>p.endsWith('.glb')).length===1,'多页不同角度复用一份三维模型')
   const bounds=await page.locator('#stage').boundingBox()
   await page.mouse.click(bounds.x+bounds.width/2,bounds.y+bounds.height/2)
+  const firstFrame=page.getByLabel('PowerPoint 首帧')
+  assert.equal(await firstFrame.inputValue(),'native')
+  await firstFrame.selectOption('poster')
+  assert.equal(await page.evaluate(()=>Yingye.getProject().slides[0].layers[0].officePreview),'poster')
+  await firstFrame.selectOption('native')
   await page.getByRole('button',{name:'调整 3D 姿态'}).click()
   await page.locator('#pose-y').fill('-15')
   await page.selectOption('#poseLight','studio')

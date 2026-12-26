@@ -608,6 +608,8 @@ function editLayer(t){
   }
   if(t.type==='model3d'){
     action(ed,'调整 3D 姿态',()=>adjustPose(t),'full accent')
+    selectControl(ed,'PowerPoint 首帧',t,'officePreview',{native:'由 PowerPoint 渲染',poster:'使用预览图'},officePreview(t))
+    help('选原生渲染可减少第一次转动时的反光变化。两种方式都保留兼容预览图。')
     action(ed,'替换 GLB 模型',()=>uploadModel(t),'full ghost')
     if(!refs[0].parent)action(ed,'复制本页并旋转 90°',()=>nextPose(t),'full ghost')
     help('映页放映时可拖动模型。相邻页中同一模型使用相同平滑切换名称，可以在两种姿态之间转动。')

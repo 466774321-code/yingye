@@ -40,6 +40,13 @@ function orientedGlb(buffer,center,rotation){
 // Linear RGB, intensity and light position, in the camera's reference frame.
 // The Office writer uses the same directions and colours for its point lamps.
 export const lightRigs={
+  // Use the actual point emitters from DrawingML for light-mapped assets.
+  // They already contain their own bounce and occlusion.
+  material:{ambient:[1,.97,.92,.38],points:true,lamps:[
+    [1,.75,.45,1.68,1.69,1.12,-1.92],
+    [.77,.86,1,.52,-.85,1.64,1.54],
+    [1,.85,.67,.92,-1.63,-1.15,-.86]
+  ]},
   studio:{ambient:[.86,.91,1,.28],exposure:1.12,environment:.84,lamps:[
     [1,.915,.82,2.2,-1.65,1.9,2.1],
     [.56,.72,1,.7,2,.1,1.2],
@@ -140,18 +147,25 @@ export async function openModel(buffer,{lighting='classic'}={}){
     const rig=lightRigs[name]
     for(const lamp of lamps.children)lamp.shadow?.dispose()
     lamps.clear()
-    if(rig){
+    const studio=rig&&!rig.points
+    if(studio){
       if(!environments.has(name))environments.set(name,lightTent(name))
       world.environment=environments.get(name)
       world.environmentIntensity=rig.environment
       renderer.toneMapping=T.ACESFilmicToneMapping
       renderer.toneMappingExposure=rig.exposure
+    }else{
+      world.environment=null
+      renderer.toneMapping=T.NoToneMapping;renderer.toneMappingExposure=1
+    }
+    if(rig){
       const [r,g,b,power]=rig.ambient
       lamps.add(new T.AmbientLight(new T.Color(r,g,b),power))
       rig.lamps.forEach(([r,g,b,power,x,y,z],i)=>{
-        const light=new T.DirectionalLight(new T.Color(r,g,b),power)
+        const color=new T.Color(r,g,b)
+        const light=rig.points?new T.PointLight(color,power*(x*x+y*y+z*z)):new T.DirectionalLight(color,power)
         light.position.set(x,y,z)
-        if(!i){
+        if(studio&&!i){
           light.castShadow=true
           light.shadow.mapSize.set(1536,1536)
           Object.assign(light.shadow.camera,{left:-.48,right:.48,top:.48,bottom:-.48,near:.1,far:6})
@@ -161,16 +175,14 @@ export async function openModel(buffer,{lighting='classic'}={}){
         lamps.add(light)
       })
     }else{
-      world.environment=null
-      renderer.toneMapping=T.NoToneMapping;renderer.toneMappingExposure=1
       const key=new T.DirectionalLight(0xfff5ed,2.5),rim=new T.DirectionalLight(0xd5e8ff,1.4)
       key.position.set(2,4,5);rim.position.set(-3,1,-2)
       lamps.add(new T.HemisphereLight(0xffffff,0xb3b3d4,2),key,rim)
     }
-    renderer.shadowMap.enabled=!!rig
+    renderer.shadowMap.enabled=!!studio
     renderer.shadowMap.type=T.PCFSoftShadowMap
     scene.traverse(node=>{
-      if(node.isMesh)node.castShadow=node.receiveShadow=!!rig
+      if(node.isMesh)node.castShadow=node.receiveShadow=!!studio
     })
     preset=name
     const angles=last||[0,0,0]

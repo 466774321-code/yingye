@@ -238,7 +238,19 @@ async function verifyExport(artifact,{plan,evidence,signal}={}){
       if(shape.localName==='pic')features.push('replaceImage')
       if(shape.localName==='graphicFrame'&&desc(shape,'tbl'))features.push('editCells')
       if(shape.localName==='sp'&&desc(shape,'oMath'))features.push('editFormula')
-      if(shape.localName==='graphicFrame'&&desc(shape,'model3d'))features.push('rotateModel')
+      const model=shape.localName==='graphicFrame'&&desc(shape,'model3d')
+      if(model){
+        const embedded=element=>rels.get(element?.getAttributeNS(relNS,'embed'))
+        const glb=embedded(model)
+        if(!glb||!zip.file(glb)||!glb.toLowerCase().endsWith('.glb'))fail('三维模型缺少内嵌 GLB '+shapeId)
+        else features.push('rotateModel')
+        const alternate=shape.parentElement?.parentElement
+        if(alternate?.localName==='AlternateContent'){
+          const fallback=child(child(alternate,'Fallback'),'pic')
+          const image=embedded(child(child(fallback,'blipFill'),'blip'))
+          if(!image||!zip.file(image)||!/\.(png|jpe?g|webp)$/i.test(image))fail('三维模型缺少兼容预览图 '+shapeId)
+        }
+      }
       if(shape.localName==='pic'&&(desc(shape,'videoFile')||desc(shape,'audioFile')||desc(shape,'media')))features.push('playMedia')
       const web=shape.localName==='graphicFrame'&&desc(shape,'webextensionref')
       if(web){

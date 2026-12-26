@@ -10,6 +10,12 @@ function nativeModel(pic,layer,relation){
   const ext=geometry.match(/<a:ext [^>]+\/>/)[0]
   let model=modelXML.replace('rId2',relation).replace('rId3',raster)
     .replace(/<a:ext [^>]+\/>/,ext)
+  if(officePreview(layer)==='native'){
+    model=model.replace(/<am3d:raster\b[^>]*>[\s\S]*?<\/am3d:raster>/,'')
+  }else if(unit){
+    const {name,version}=info.sourceRenderer??{name:'Yingye',version:'1.0'}
+    model=model.replace(/<am3d:raster [^>]*>/,()=>'<am3d:raster rName="'+xmlEscape(name)+'" rVer="'+xmlEscape(version)+'">')
+  }
   if(lighting&&lighting!=='classic')model=model.replace(/<am3d:ambientLight>[\s\S]*<\/am3d:ptLight>/,officeRigXML(lighting))
   if(unit){
     const [dx,dy,dz]=offset
