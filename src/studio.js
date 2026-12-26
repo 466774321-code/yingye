@@ -92,41 +92,48 @@ function layout(s,i,p=project){
     return withInteractions(result,s,p)
   }catch(e){return {type:'canvas',bg:'#FFFFFF',layers:[],issues:[e.message],warnings:[]}}
 }
-function inspect(p){
+function inspectHeader(p){
   if(!p||!Object.hasOwn(styles,p.theme??'pine')||!Array.isArray(p.slides)||!p.slides.length||typeof p.name!=='string'||!p.name.trim()) throw Error('请检查 name、theme 和 slides')
   if(!modes.includes(p.mode??'balanced')) throw Error('导出模式无效')
-  if(p.fonts&&(!Array.isArray(p.fonts)||p.fonts.some(f=>!validFont(f.name)||!/^data:[^,]+;base64,[a-zA-Z0-9+/=]+$/.test(f.data)))) throw Error('项目字体格式有误')
+  if(p.fonts&&(!Array.isArray(p.fonts)||p.fonts.some(f=>!validFont(f?.name)||!/^data:[^,]+;base64,[a-zA-Z0-9+/=]+$/.test(f.data)))) throw Error('项目字体格式有误')
   try{checkDesignGraph(p);resolveBindings(p)}catch(e){return [e.message]}
-  const ids=new Set()
-  return p.slides.flatMap((s,i)=>{
-    const prefix='第 '+(i+1)+' 页 '
-    if(!s||(typeof s.title!=='string'&&!['canvas','html'].includes(s.type))||!Object.hasOwn(kinds,s.type??'auto')||
-      ['body','image','notes'].some(k=>s[k]!=null&&typeof s[k]!=='string')) return [prefix+'字段格式有误']
-    if(s.direction!=null&&!Object.hasOwn(directionNames,s.direction)||!transitions.includes(s.transition??'none')||!positive(s.duration??600)||(s.duration??600)<1||(s.duration??600)>3600000) return [prefix+'转场格式有误']
-    if(s.advance!=null&&(!Number.isFinite(s.advance)||s.advance<0||s.advance>3600000)) return [prefix+'自动换页等待时间应为 0 至 3600000 毫秒']
-    if(s.advanceOnClick!==undefined&&typeof s.advanceOnClick!=='boolean')return [prefix+'单击换页设置应为布尔值']
-    if(s.image&&!validPhoto(s.image,p)) return [prefix+'图片格式有误']
-    if(s.data!=null&&typeOf(s,i)!=='chart') return [prefix+'含数据，请使用 chart']
-    if(s.image&&typeOf(s,i)==='chart') return [prefix+'图表与配图请分别放置']
-    if(s.id!=null){
-      if(typeof s.id!=='string'||!s.id||ids.has(s.id))return [prefix+'页面 ID 无效或重复']
-      ids.add(s.id)
+  return []
+}
+function inspectSlide(p,s,i,ids,capture){
+  const prefix='第 '+(i+1)+' 页 '
+  if(!s||(typeof s.title!=='string'&&!['canvas','html'].includes(s.type))||!Object.hasOwn(kinds,s.type??'auto')||
+    ['body','image','notes'].some(k=>s[k]!=null&&typeof s[k]!=='string')) return [prefix+'字段格式有误']
+  if(s.direction!=null&&!Object.hasOwn(directionNames,s.direction)||!transitions.includes(s.transition??'none')||!positive(s.duration??600)||(s.duration??600)<1||(s.duration??600)>3600000) return [prefix+'转场格式有误']
+  if(s.advance!=null&&(!Number.isFinite(s.advance)||s.advance<0||s.advance>3600000)) return [prefix+'自动换页等待时间应为 0 至 3600000 毫秒']
+  if(s.advanceOnClick!==undefined&&typeof s.advanceOnClick!=='boolean')return [prefix+'单击换页设置应为布尔值']
+  if(s.image&&!validPhoto(s.image,p)) return [prefix+'图片格式有误']
+  if(s.data!=null&&typeOf(s,i)!=='chart') return [prefix+'含数据，请使用 chart']
+  if(s.image&&typeOf(s,i)==='chart') return [prefix+'图表与配图请分别放置']
+  if(s.id!=null){
+    if(typeof s.id!=='string'||!s.id||ids.has(s.id))return [prefix+'页面 ID 无效或重复']
+    ids.add(s.id)
+  }
+  if(s.masterOverrides!==undefined){
+    try{
+      designMap(s.masterOverrides,'本页母版覆盖')
+      if(s.master===false||!p.master)resolveDesign(p.master||[],p,'master/',{overrides:s.masterOverrides})
+    }catch(e){return [prefix+e.message]}
+  }
+  const page=layout(s,i,p),issues=[...page.issues]
+  if(capture)capture(page)
+  walk(page.layers,l=>{
+    if(l.jump!=null){
+      if(l.type==='media')issues.push('媒体单击用于播放，请在其他对象上设置跳转')
+      if(typeof l.jump!=='string'||!l.jump||!p.slides.some(other=>other?.id===l.jump))issues.push(layerTitle(l)+' 的跳转目标不存在')
     }
-    if(s.masterOverrides!==undefined){
-      try{
-        designMap(s.masterOverrides,'本页母版覆盖')
-        if(s.master===false||!p.master)resolveDesign(p.master||[],p,'master/',{overrides:s.masterOverrides})
-      }catch(e){return [prefix+e.message]}
-    }
-    const page=layout(s,i,p),issues=[...page.issues]
-    walk(page.layers,l=>{
-      if(l.jump!=null){
-        if(l.type==='media')issues.push('媒体单击用于播放，请在其他对象上设置跳转')
-        if(typeof l.jump!=='string'||!l.jump||!p.slides.some(other=>other?.id===l.jump))issues.push(layerTitle(l)+' 的跳转目标不存在')
-      }
-    })
-    return issues.map(msg=>prefix+msg)
   })
+  return issues.map(msg=>prefix+msg)
+}
+function inspect(p){
+  const errors=inspectHeader(p)
+  if(errors.length)return errors
+  const ids=new Set()
+  return p.slides.flatMap((s,i)=>inspectSlide(p,s,i,ids))
 }
 function ensureValid(p){
   const errors=inspect(p)

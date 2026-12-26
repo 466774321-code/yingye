@@ -280,35 +280,62 @@ $('interactiveOnly').onclick=()=>{$('webOutput').close();$('saveInteractive').cl
 $('posterOnly').onclick=()=>{$('webOutput').close();downloadDeck()}
 $('saveOffice').onclick=()=>savePowerPointWeb(false)
 $('saveOfficeSlide').onclick=()=>savePowerPointWeb(true)
+function exportControls(cancel,label){
+  const control=new AbortController()
+  cancel.hidden=false;cancel.disabled=false
+  const abort=()=>{
+    control.abort()
+    cancel.disabled=true
+    label.textContent='正在取消…'
+  }
+  cancel.onclick=abort
+  const titles={layout:'排版',slides:'准备对象',package:'组装页面',normalize:'处理主题',charts:'处理图表',native:'写入对象',compress:'压缩',verify:'核对',widgets:'网页',bundle:'打包'}
+  return {abort,options:{signal:control.signal,onStage({stage,done,total}){
+    if(titles[stage])label.textContent=titles[stage]+(total>1?' '+(done+1)+' / '+total:'…')
+  }},reset(){cancel.hidden=true;cancel.onclick=null}}
+}
 async function savePowerPointWeb(onlySlide){
-  const storeType=$('officeCatalog').value
-  $('saveOffice').disabled=$('saveOfficeSlide').disabled=true
+  const storeType=$('officeCatalog').value,name=project.name
+  const progress=$('officeProgress'),controls=exportControls($('cancelOffice'),progress)
+  const locks=['saveOffice','saveOfficeSlide','posterOnly','interactiveOnly','officeCatalog']
+  for(const id of locks)$(id).disabled=true
+  progress.hidden=false
+  $('webOutput').onclose=controls.abort
   $('officeError').textContent=''
   try{
     const baseUrl=storeType==='Registry'?undefined:$('officeUrl').value.trim()
     if(storeType!=='Registry'&&!baseUrl)throw Error('请填写播放器的 HTTPS 目录')
     const office={baseUrl,storeType,store:$('officeStore').value.trim()}
-    const blob=await (onlySlide?exportDeck(project,{office}):exportOfficeBundle(project,office))
-    save(blob,project.name+(onlySlide?'-交互.pptx':'-PowerPoint.zip'))
+    const blob=await (onlySlide?exportDeck(project,{office,...controls.options}):exportOfficeBundle(project,{...office,...controls.options}))
+    checkDeckAbort(controls.options.signal)
+    save(blob,name+(onlySlide?'-交互.pptx':'-PowerPoint.zip'))
     $('webOutput').close()
     notify(onlySlide?'已导出交互 PPTX。放映时请保持映页播放器可用。':storeType==='Registry'?
       '请解压两个文件，先启动 Start-Windows.cmd，再在 PowerPoint 中点“启动交互”。':'请解压后按照使用说明部署内容加载项。')
   }catch(e){$('officeError').textContent=e.message}
-  finally{$('saveOffice').disabled=$('saveOfficeSlide').disabled=false}
+  finally{
+    $('webOutput').onclose=null
+    controls.reset();progress.hidden=true;progress.textContent=''
+    for(const id of locks)$(id).disabled=false
+  }
 }
 $('download').onclick=()=>{
-  if(project.slides.some((s,i)=>webItems(layout(s,i,project)).length))$('webExport').click()
+  if(checkForWebContent())$('webExport').click()
   else downloadDeck()
 }
 async function downloadDeck(){
+  if(exporting)return
   const name=project.name,button=$('download')
+  const controls=exportControls($('cancelDeck'),button)
   button.disabled=exporting=true
   button.textContent='正在导出'
   try{
-    const file=await exportDeck(project,{progress:(n,total)=>button.textContent=n+' / '+total})
+    const file=await exportDeck(project,controls.options)
+    checkDeckAbort(controls.options.signal)
     save(file,name+'.pptx')
-  }catch(e){notify('导出失败，'+e.message)}
+  }catch(e){notify(e.name==='AbortError'?e.message:'导出失败，'+e.message)}
   finally{
+    controls.reset()
     exporting=false
     button.replaceChildren(icon('download'),document.createTextNode('导出 PPTX'))
     draw()

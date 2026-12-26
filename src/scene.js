@@ -199,9 +199,17 @@ function textRows(t){
       width+=advance
       max=Math.max(max,f.size)
     }
-    for(const token of wrapUnits(r.text,t.wordBreak)){
-      if(token==='\n')flush()
-      else add(token)
+    // Measure a complete run first. Only segment a line when it needs
+    // wrapping. This also avoids repeatedly shaping long, unwrapped labels.
+    const lines=r.text.split(/\r\n?|\n/)
+    for(const [i,line] of lines.entries()){
+      if(i)flush()
+      if(!line)continue
+      const w=ctx.measureText(line).width
+      if(t.wrap===false||f.spacing>=0&&width+w<=t.w){
+        parts.push({style:f,text:line,w})
+        width+=w;max=Math.max(max,f.size)
+      }else for(const token of wrapUnits(line,t.wordBreak))add(token)
     }
   }
   flush()
@@ -322,7 +330,7 @@ function childrenMatrix(l,parent=new DOMMatrix()){
 }
 function compileLayers(input,projectData={},dest={}){
   const warnings=dest.warnings??=[],issues=dest.issues??=[]
-  const ids=new Set(),morph=new Map()
+  const ids=new Set(),morph=new Map(),paths=new Map()
   function compile(raw,label,depth){
     if(depth>32) throw Error('组合嵌套超过 32 层')
     if(!raw||!Object.hasOwn(typeNames,raw.type)) throw Error('不支持此图层类型')
@@ -400,7 +408,8 @@ function compileLayers(input,projectData={},dest={}){
       if(!/^data:(audio\/(mpeg|mp3|wav)|video\/mp4);base64,[a-zA-Z0-9+/=]+$/.test(l.src)||!validPhoto(l.poster)) throw Error('请提供内嵌音视频和预览图')
     }
     if(l.type==='path'){
-      l.commands=pathCommands(l.d)
+      if(!paths.has(l.d))paths.set(l.d,pathCommands(l.d))
+      l.commands=paths.get(l.d)
       if(!positive(l.viewW??l.w)||!positive(l.viewH??l.h)) throw Error('路径画布尺寸无效')
     }
     if(l.type==='line'&&!l.stroke) l.stroke={width:2,color:l.color}

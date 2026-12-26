@@ -129,6 +129,7 @@ npm run release
 - `demo:triggers` 生成同一份两页点击样例的 PPTX、交互 HTML 和工程 JSON。可以离线打开 HTML 直接试用，PPTX 仍需在目标 PowerPoint 上实测。
 - `npm run proof -- source.json .build/check --refine-layout` 在本机渲染器中复测文字框修正。也可以在编辑器中[导出指定页的反馈包](docs/guide.md#ai-设计与修改)，让 AI 提议修改，逐页对照后再应用。
 - `npm run check:examples` 对 README 列出的展示稿逐份执行[两轮往返检查](docs/guide.md#检查导出与二次回读)，写入 `.build/quality/examples.json`。不改动成稿。
+- `npm run benchmark` 用 10、50、150 页混合样本各测 5 次，包括实际成稿核对、取消和重试。见[验证范围和性能记录](docs/engine-status.md)。
 - `test` 构建离线版并运行浏览器回归测试。媒体测试需要浏览器支持 H.264。
 - `release` 在 `.build/release/` 生成独立编辑器 `Yingye.html` 和包含源码、文档及成稿的 `Yingye-source.zip`。
 

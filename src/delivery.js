@@ -16,7 +16,7 @@ const interactionSchema={
 function capabilities(target='pptx'){
   if(!Object.hasOwn(deliveryNames,target))throw Error('未知交付格式 '+target)
   const native=['pptx','officeBundle'].includes(target),web=['officeBundle','interactiveHtml'].includes(target)
-  return {version:1,target,targets:{...deliveryNames},abilities:{...abilityNames},size:{width:W,height:H,unit:'px'},timeUnit:'ms',
+  return {version:1,target,cancelPptx:true,targets:{...deliveryNames},abilities:{...abilityNames},size:{width:W,height:H,unit:'px'},timeUnit:'ms',
     modes:[...modes],native,web,dependencies:target==='officeBundle'?['PowerPoint','contentAddIn','HTTPS player','Office.js']:[],
     objectClicks:native?'experimental':target==='interactiveHtml'?'once':target==='video'?'recorded':'static',host:'HOST_NOT_RUN',
     timing:{stepUnit:'ms',anchors:['with','after'],absoluteStart:'at',scope:'sameStep'},
@@ -26,12 +26,14 @@ function capabilities(target='pptx'){
 }
 // A prepared copy supplies persistent keys to generators which started with
 // anonymous layers. Store the returned project to keep the keys on later edits.
-function prepareProject(input){
+function namedProject(input){
   const p=copyTree(input)
-  ensureValid(p)
+  if(!Array.isArray(p?.slides)||p.slides.some(s=>!s||typeof s!=='object'||Array.isArray(s)))ensureValid(p)
   const slideIds=new Set(p.slides.map(s=>s.id))
   function nameLayers(layers,prefix='layer-'){
+    if(!Array.isArray(layers))throw Error('请提供 layers 数组')
     layers.forEach((l,index)=>{
+      if(!l||typeof l!=='object'||Array.isArray(l))throw Error('请检查图层格式')
       const label=prefix+(index+1)
       l.id??=label
       if(l.type==='group')nameLayers(l.children,label+'.')
@@ -45,11 +47,15 @@ function prepareProject(input){
     }
     if(s.type==='canvas')nameLayers(s.layers)
   }
-  assignIds(p)
+  return assignIds(p)
+}
+function prepareProject(input){
+  const p=namedProject(input)
   ensureValid(p)
   return p
 }
-function planExport(input=project,options={}){
+function planExport(input=project,options={}){return deliveryPlan(input,options)}
+function deliveryPlan(input,options,validated){
   if(input.delivery!=null){
     const allowed=['requires','requireInteractive','allowExternalRuntime','offline']
     if(typeof input.delivery!=='object'||Array.isArray(input.delivery)||Object.keys(input.delivery).some(k=>!allowed.includes(k)))throw Error('工程 delivery 仅支持 '+allowed.join('、'))
@@ -58,13 +64,13 @@ function planExport(input=project,options={}){
   const {target='pptx',mode=input.mode??'balanced',requires=[],requireInteractive=false,allowExternalRuntime=true,offline=false}=request
   const cap=capabilities(target),p={...input,mode}
   if(!Array.isArray(requires)||[requireInteractive,allowExternalRuntime,offline].some(v=>typeof v!=='boolean'))throw Error('请检查交付要求和格式')
-  const errors=inspect(p)
+  const errors=validated?[]:inspect(p)
   const pages=[],diagnostics=[],needs=new Set(cap.dependencies)
   const summary={objects:0,editableText:0,text:0,webviews:0,posters:0,online:0,clicks:0,approx:0,raster:0}
   const add=(severity,code,message,ids={},alternatives=[])=>diagnostics.push({severity,code,message,...ids,alternatives})
   for(const err of errors)add('error','INVALID_PROJECT',err)
   if(!errors.length)for(const [index,s] of p.slides.entries()){
-    const original=pageAt(p,index),slideId=s.id??null
+    const original=validated?.[index]??pageAt(p,index),slideId=s.id??null
     const page=['pdf','viewer'].includes(target)?staticScene(original,request.state??p.staticState):original
     const policies=objectPolicies(page.layers,mode),nodes=nodesOf(page)
     const sources=new Set((s.interactions||[]).map(a=>a.on.sourceId))
@@ -147,9 +153,9 @@ function planExport(input=project,options={}){
     ...(['viewer','pdf'].includes(target)?{state:request.state??p.staticState??'all'}:{}),
     dependencies:[...needs],summary,diagnostics,pages}
 }
-function enforceDelivery(p,target,options={}){
+function enforceDelivery(p,target,options={},validated){
   if(!p.delivery&&!['requires','requireInteractive','allowExternalRuntime','offline'].some(k=>k in options))return
-  const plan=planExport(p,{...options,target})
+  const plan=deliveryPlan(p,{...options,target},validated)
   if(!plan.canExport)throw Error(plan.diagnostics.filter(d=>d.severity==='error').map(d=>
     (d.index!=null?'第 '+(d.index+1)+' 页 ':'')+(d.objectId?d.objectId+' · ':'')+d.message).join('\n'))
   return plan
@@ -169,7 +175,8 @@ async function contentId(input){
 }
 // Read the actual slide parts in presentation order. Fallback branches share
 // the cNvPr id of the primary object and must not be counted a second time.
-async function verifyExport(artifact,{plan,evidence}={}){
+async function verifyExport(artifact,{plan,evidence,signal}={}){
+  checkDeckAbort(signal)
   if(!(artifact instanceof Blob))throw Error('请提供已导出的 PPTX 文件或 Blob')
   const zip=await JSZip.loadAsync(artifact)
   async function read(file){
@@ -184,12 +191,13 @@ async function verifyExport(artifact,{plan,evidence}={}){
     return new Map(childrenNamed(rels.documentElement,'Relationship').map(r=>[attr(r,'Id'),
       attr(r,'TargetMode')==='External'?null:partName(file,attr(r,'Target'))]))
   }
-  const root='ppt/presentation.xml',doc=await read(root),links=await relationships(root)
+  const root='ppt/presentation.xml'
+  const [doc,links,fingerprint]=await Promise.all([read(root),relationships(root),contentId(artifact)])
   const order=childrenNamed(desc(doc,'sldIdLst'),'sldId').map(e=>links.get(relId(e)))
-  const fingerprint=await contentId(artifact)
+  const pageIndexes=new Map(order.map((path,index)=>[path,index]))
   const errors=[],pages=[]
   if(!order.length||new Set(order).size!==order.length||plan&&plan.pages.length!==order.length)errors.push('幻灯片列表为空、重复或与预检数量不一致')
-  const masters=new Map()
+  const masters=new Map(),layoutMasters=new Map()
   async function inspectShapes(page,rels,fail){
     for(const dest of rels.values())if(dest&&!zip.file(dest))fail('缺少关联部件 '+dest)
     const byShape=new Map(),byKey=new Map(),objects=[]
@@ -222,8 +230,8 @@ async function verifyExport(artifact,{plan,evidence}={}){
         const file=rels.get(relId(chart))
         if(!file||!zip.file(file))fail('缺少图表部件')
         else{
-          const doc=await read(file)
-          const workbook=(await relationships(file)).get(relId(desc(doc,'externalData')))
+          const [doc,refs]=await Promise.all([read(file),relationships(file)])
+          const workbook=refs.get(relId(desc(doc,'externalData')))
           if(!workbook||!zip.file(workbook))fail('图表缺少内嵌工作簿')
           else try{
             dataCheck=await verifyChartWorkbook(doc,zip.file(workbook))
@@ -234,8 +242,8 @@ async function verifyExport(artifact,{plan,evidence}={}){
       const click=child(nv,'hlinkClick')
       const obj={shapeId,objectId:key||null,features,...(dataCheck?{dataCheck}:{})}
       if(attr(click,'action')==='ppaction://hlinksldjump'){
-        const dest=order.indexOf(rels.get(relId(click)))
-        if(dest<0)fail('幻灯片跳转目标不存在')
+        const dest=pageIndexes.get(rels.get(relId(click)))
+        if(dest===undefined)fail('幻灯片跳转目标不存在')
         else{features.push('jump');obj.jumpIndex=dest}
       }else if(click&&rels.get(relId(click))===null)features.push('href')
       byShape.set(shapeId,obj)
@@ -251,13 +259,15 @@ async function verifyExport(artifact,{plan,evidence}={}){
     if(['0','false'].includes(attr(page.documentElement,'showMasterSp')))return
     const layout=[...rels.values()].find(v=>v&&/\/slideLayouts\/[^/]+\.xml$/i.test(v))
     if(!layout||!zip.file(layout))return
-    const master=[...(await relationships(layout)).values()].find(v=>v&&/\/slideMasters\/[^/]+\.xml$/i.test(v))
+    if(!layoutMasters.has(layout))layoutMasters.set(layout,[...(await relationships(layout)).values()].find(v=>v&&/\/slideMasters\/[^/]+\.xml$/i.test(v)))
+    const master=layoutMasters.get(layout)
     if(!master||!zip.file(master))return
     if(!masters.has(master))masters.set(master,await inspectShapes(await read(master),await relationships(master),fail))
     return masters.get(master)
   }
   for(const [index,path] of order.entries()){
-    const page=await read(path),rels=await relationships(path),s=plan?.pages[index]
+    checkDeckAbort(signal)
+    const [page,rels]=await Promise.all([read(path),relationships(path)]),s=plan?.pages[index]
     const slideId=attr(page.getElementsByTagNameNS(yyNS,'page')[0],'key')||null
     const fail=reason=>errors.push('第 '+(index+1)+' 页 '+reason)
     if(s?.slideId&&s.slideId!==slideId)fail('页面 ID 与预检不一致')
@@ -299,6 +309,7 @@ async function verifyExport(artifact,{plan,evidence}={}){
     }
     pages.push({index,slideId,objects,triggers,...(master?{master:master.objects}:{})})
   }
+  checkDeckAbort(signal)
   const host=hostEvidence(evidence,fingerprint,order.length)
   return {version:1,fingerprint,pages,errors,ok:!errors.length,host}
 }

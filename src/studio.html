@@ -36,6 +36,7 @@
   <div class="actions">
     <button id="present" class="ghost" data-icon="play">放映</button>
     <button id="ai" class="accent" data-icon="stars">AI 设计</button>
+    <button id="cancelDeck" class="ghost" hidden>取消导出</button>
     <div class="split"><button id="download" data-icon="download">导出 PPTX</button>
       <div class="popup"><button id="exportOpts" aria-label="导出选项" data-menu="exportMenu" data-icon="down"></button>
         <div class="menu right" id="exportMenu" hidden><small>默认导出方式</small>
@@ -227,6 +228,8 @@
   <h3>其他格式</h3>
   <p>交互 HTML 在浏览器中运行，在线网址仍需联网。普通 PPTX 只保留网页封面，其他对象仍按所选方式导出。</p>
   <div class="row dialogFoot"><button id="interactiveOnly" class="accent">交互 HTML</button><button id="posterOnly" class="ghost">普通 PPTX · 网页仅封面</button></div>
+  <button class="ghost" id="cancelOffice" hidden>取消导出</button>
+  <p id="officeProgress" role="status" hidden></p>
   <p id="officeError" class="warning" role="alert"></p>
 </dialog>
 <dialog id="webEditor">

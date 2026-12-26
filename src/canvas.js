@@ -1,25 +1,25 @@
 // The editor, thumbnails, AI screenshots and effect fallbacks share this painter.
 const imagePool=new Map()
-function getImage(source){
-  if(!imagePool.has(source)){
+function getImage(source,pool=imagePool){
+  if(!pool.has(source)){
     const img=new Image()
     img.src=source
     const promise=img.decode().then(()=>img,()=>null)
-    imagePool.set(source,{img,promise})
-    if(imagePool.size>128) imagePool.delete(imagePool.keys().next().value)
+    pool.set(source,{img,promise})
+    if(pool.size>128) pool.delete(pool.keys().next().value)
   }
-  return imagePool.get(source)
+  return pool.get(source)
 }
 function imageFor(l){
   if(l.type==='model3d') return (l.model||headphones).poster
   if(l.type==='media') return l.poster
   if(l.type==='image'||l.type==='webview') return l.resolved
 }
-async function readyImages(layers){
+async function readyImages(layers,pool=imagePool){
   const loaded=new Map()
   walk(layers,l=>{
     const src=imageFor(l)||(l.pictureFill&&l.resolved)
-    if(src) loaded.set(src,getImage(src).promise)
+    if(src) loaded.set(src,getImage(src,pool).promise)
   })
   await Promise.all([...loaded].map(async ([src,p])=>{
     const img=await p

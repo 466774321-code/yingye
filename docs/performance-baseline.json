@@ -1,0 +1,343 @@
+{
+  "version": 1,
+  "runs": 5,
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9654 96-Core Processor",
+    "node": "v22.16.0",
+    "browser": "131.0.6778.85",
+    "font": 342
+  },
+  "heap": "Chromium JSHeapUsedSize, sampled every 25 ms during export and verification. Excludes GPU and native memory.",
+  "host": "HOST_NOT_RUN",
+  "coldLoads": [
+    634,
+    637,
+    612,
+    658,
+    623
+  ],
+  "sizes": [
+    {
+      "pages": 10,
+      "source": "d6ff9e7fe5f07548da73d991fb0fbc41016808436dfe53a1b0fb3baf9d2b0f9f",
+      "objects": 146,
+      "texts": 112,
+      "webviews": 4,
+      "cancellation": {
+        "status": "ABORTED",
+        "completed": 5,
+        "retainedJS": 41180
+      },
+      "stats": {
+        "exportMs": {
+          "median": 156,
+          "max": 175
+        },
+        "verifyMs": {
+          "median": 39,
+          "max": 53
+        },
+        "bytes": {
+          "median": 137655,
+          "max": 137669
+        },
+        "peakJS": {
+          "median": 19055792,
+          "max": 20075272
+        },
+        "retainedJS": {
+          "median": 80948,
+          "max": 145384
+        }
+      },
+      "raw": [
+        {
+          "exportMs": 162,
+          "verifyMs": 53,
+          "bytes": 137655,
+          "peakJS": 20075272,
+          "retainedJS": 6120
+        },
+        {
+          "exportMs": 154,
+          "verifyMs": 39,
+          "bytes": 137654,
+          "peakJS": 18474768,
+          "retainedJS": 80948
+        },
+        {
+          "exportMs": 151,
+          "verifyMs": 37,
+          "bytes": 137654,
+          "peakJS": 19055792,
+          "retainedJS": 91544
+        },
+        {
+          "exportMs": 156,
+          "verifyMs": 39,
+          "bytes": 137669,
+          "peakJS": 19125372,
+          "retainedJS": 145384
+        },
+        {
+          "exportMs": 175,
+          "verifyMs": 53,
+          "bytes": 137665,
+          "peakJS": 19021156,
+          "retainedJS": -3780
+        }
+      ]
+    },
+    {
+      "pages": 50,
+      "source": "5077b95c45806eea8a265263f685b465b5ba712ca2b428c1a49edab9a123b346",
+      "objects": 730,
+      "texts": 560,
+      "webviews": 20,
+      "cancellation": {
+        "status": "ABORTED",
+        "completed": 25,
+        "retainedJS": 74496
+      },
+      "stats": {
+        "exportMs": {
+          "median": 577,
+          "max": 622
+        },
+        "verifyMs": {
+          "median": 165,
+          "max": 174
+        },
+        "bytes": {
+          "median": 363668,
+          "max": 363688
+        },
+        "peakJS": {
+          "median": 30884908,
+          "max": 31694432
+        },
+        "retainedJS": {
+          "median": -9016,
+          "max": 73556
+        }
+      },
+      "raw": [
+        {
+          "exportMs": 573,
+          "verifyMs": 165,
+          "bytes": 363635,
+          "peakJS": 31066820,
+          "retainedJS": -185948
+        },
+        {
+          "exportMs": 577,
+          "verifyMs": 165,
+          "bytes": 363669,
+          "peakJS": 30884908,
+          "retainedJS": 73556
+        },
+        {
+          "exportMs": 580,
+          "verifyMs": 170,
+          "bytes": 363652,
+          "peakJS": 30174868,
+          "retainedJS": -9016
+        },
+        {
+          "exportMs": 577,
+          "verifyMs": 174,
+          "bytes": 363688,
+          "peakJS": 31694432,
+          "retainedJS": 31808
+        },
+        {
+          "exportMs": 622,
+          "verifyMs": 161,
+          "bytes": 363668,
+          "peakJS": 28566032,
+          "retainedJS": -103736
+        }
+      ]
+    },
+    {
+      "pages": 150,
+      "source": "d8da49ebc61cbb211cb39a4557faeef4e46ca708d262f3dcd1ebb8974f9749ab",
+      "objects": 2190,
+      "texts": 1680,
+      "webviews": 60,
+      "cancellation": {
+        "status": "ABORTED",
+        "completed": 75,
+        "retainedJS": 24356
+      },
+      "stats": {
+        "exportMs": {
+          "median": 1749,
+          "max": 1770
+        },
+        "verifyMs": {
+          "median": 485,
+          "max": 503
+        },
+        "bytes": {
+          "median": 929509,
+          "max": 929597
+        },
+        "peakJS": {
+          "median": 30870908,
+          "max": 31960340
+        },
+        "retainedJS": {
+          "median": -5384,
+          "max": 103164
+        }
+      },
+      "raw": [
+        {
+          "exportMs": 1749,
+          "verifyMs": 480,
+          "bytes": 929509,
+          "peakJS": 31960340,
+          "retainedJS": -197024
+        },
+        {
+          "exportMs": 1759,
+          "verifyMs": 503,
+          "bytes": 929572,
+          "peakJS": 29975592,
+          "retainedJS": 103164
+        },
+        {
+          "exportMs": 1728,
+          "verifyMs": 479,
+          "bytes": 929597,
+          "peakJS": 31814468,
+          "retainedJS": -91800
+        },
+        {
+          "exportMs": 1746,
+          "verifyMs": 488,
+          "bytes": 929416,
+          "peakJS": 30870908,
+          "retainedJS": -5384
+        },
+        {
+          "exportMs": 1770,
+          "verifyMs": 485,
+          "bytes": 929413,
+          "peakJS": 30240004,
+          "retainedJS": 4844
+        }
+      ]
+    }
+  ],
+  "coldMs": {
+    "median": 634,
+    "max": 658
+  },
+  "editor": {
+    "pages": 150,
+    "calls": 7,
+    "syncMs": [
+      7.5,
+      2.1,
+      2.2,
+      2,
+      3.5,
+      2.1,
+      1.9
+    ],
+    "stats": {
+      "median": 2.1,
+      "max": 7.5
+    }
+  },
+  "comparison": [
+    {
+      "pages": 10,
+      "metric": "exportMs",
+      "aggregate": "median",
+      "changePct": -17.46,
+      "status": "OK"
+    },
+    {
+      "pages": 10,
+      "metric": "verifyMs",
+      "aggregate": "median",
+      "changePct": -4.88,
+      "status": "OK"
+    },
+    {
+      "pages": 10,
+      "metric": "peakJS",
+      "aggregate": "max",
+      "changePct": -1.22,
+      "status": "OK"
+    },
+    {
+      "pages": 10,
+      "metric": "bytes",
+      "aggregate": "median",
+      "changePct": 0,
+      "status": "OK"
+    },
+    {
+      "pages": 50,
+      "metric": "exportMs",
+      "aggregate": "median",
+      "changePct": -25.36,
+      "status": "OK"
+    },
+    {
+      "pages": 50,
+      "metric": "verifyMs",
+      "aggregate": "median",
+      "changePct": -22.9,
+      "status": "OK"
+    },
+    {
+      "pages": 50,
+      "metric": "peakJS",
+      "aggregate": "max",
+      "changePct": 9.18,
+      "status": "OK"
+    },
+    {
+      "pages": 50,
+      "metric": "bytes",
+      "aggregate": "median",
+      "changePct": 0,
+      "status": "OK"
+    },
+    {
+      "pages": 150,
+      "metric": "exportMs",
+      "aggregate": "median",
+      "changePct": -27.06,
+      "status": "OK"
+    },
+    {
+      "pages": 150,
+      "metric": "verifyMs",
+      "aggregate": "median",
+      "changePct": -5.46,
+      "status": "OK"
+    },
+    {
+      "pages": 150,
+      "metric": "peakJS",
+      "aggregate": "max",
+      "changePct": -4.32,
+      "status": "OK"
+    },
+    {
+      "pages": 150,
+      "metric": "bytes",
+      "aggregate": "median",
+      "changePct": 0,
+      "status": "OK"
+    }
+  ]
+}

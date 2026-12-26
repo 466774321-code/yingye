@@ -89,13 +89,20 @@ function localOfficeLauncher(){
   return officeLauncher.replace('__YINGYE_PLAYER__',()=>JSON.stringify(kit)).replace(/\r?\n/g,'\r\n')
 }
 async function exportOfficeBundle(input=project,options={}){
-  const p=copyTree(input),config=officeConfig(options),zip=new JSZip()
+  checkDeckAbort(options.signal)
+  const p=copyTree(input),config=officeConfig(options),zip=new JSZip(),checkpoint=deckCheckpoint(options)
+  async function pack(){
+    await checkpoint('bundle')
+    const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE'})
+    await checkpoint('bundle',1)
+    return blob
+  }
   const data=await exportDeck(p,{...options,office:config})
   zip.file('slides.pptx',await data.arrayBuffer(),{compression:'STORE'})
   const local=config.baseUrl==='https://localhost:3000/'
   if(local&&config.storeType==='Registry'&&!options.full){
     zip.file('Start-Windows.cmd',localOfficeLauncher())
-    return zip.generateAsync({type:'blob',compression:'DEFLATE'})
+    return pack()
   }
   zip.file('manifest.xml',officeManifest(config.baseUrl))
   zip.file('web/index.html',officePlayer)
@@ -103,6 +110,7 @@ async function exportOfficeBundle(input=project,options={}){
   zip.file('web/icon.png',officeIcon(32),{base64:true})
   zip.file('web/icon-64.png',officeIcon(64),{base64:true})
   for(const [i,s] of p.slides.entries()){
+    await checkpoint('widgets',i,p.slides.length)
     const items=layout(s,i,p).layers.filter(l=>l.type==='webview').map(webItem)
     for(const [j,item] of items.entries()){
       const file='widgets/'+String(i+1).padStart(2,'0')+'-'+(j+1)+'.json'
@@ -139,5 +147,5 @@ async function exportOfficeBundle(input=project,options={}){
     'Mac、网页版等客户端的侧载方式不同，需按对应平台的指南操作。','https://learn.microsoft.com/zh-cn/office/dev/add-ins/testing/test-debug-office-add-ins',
     '无法安装加载项时请使用映页导出的交互 HTML 或普通 PPTX。部分客户端会显示加载错误，不能保证自动切换到备用图。')
   zip.file('使用说明.txt',help.join('\r\n'))
-  return zip.generateAsync({type:'blob',compression:'DEFLATE'})
+  return pack()
 }

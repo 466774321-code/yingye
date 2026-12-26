@@ -1084,8 +1084,25 @@ function edit(){
   if(first) editLayer(first.l)
   else editPage(s)
 }
+// The UI mutates the selected slide in place. Recheck it on every edit and
+// invalidate all cached diagnostics on shared edits or a changed page order.
+// Exports always validate their own snapshot independently.
+let slideChecks=null
+function checkForWebContent(){
+  return project.slides.some((s,i)=>{
+    const cached=slideChecks?.pages[i]
+    if(slideChecks?.owner===project&&cached?.source===s)return cached.hasWeb
+    return webItems(layout(s,i,project)).length>0
+  })
+}
 function draw(all=false){
   const slides=project.slides
+  const changed=all||slideChecks?.owner!==project||slideChecks.mode!==project.mode||slideChecks.theme!==project.theme||
+    slideChecks.pages.length!==slides.length||slides.some((s,i)=>slideChecks.pages[i]?.id!==s.id)
+  if(changed)slideChecks={owner:project,mode:project.mode,theme:project.theme,pages:[]}
+  let firstIssue=''
+  try{firstIssue=inspectHeader(project)[0]||''}catch(e){firstIssue=e.message}
+  const checkedIds=new Set()
   $('count').textContent=slides.length
   $('page').textContent=(current+1)+' / '+slides.length
   $('prev').disabled=$('up').disabled=current===0
@@ -1106,10 +1123,23 @@ function draw(all=false){
   slides.forEach((s,i)=>{
     const btn=thumbs.children[i]
     btn.classList.toggle('active',i===current)
-    btn.title=s.title||'第 '+(i+1)+' 页'
-    btn.setAttribute('aria-label',btn.title)
-    if(i!==current&&!all) return
-    const page=layout(s,i,project)
+    const title=s.title||'第 '+(i+1)+' 页'
+    if(btn.title!==title){btn.title=title;btn.setAttribute('aria-label',title)}
+    const cached=slideChecks.pages[i]
+    if(i!==current&&!all&&cached?.source===s){
+      if(s.id)checkedIds.add(s.id)
+      firstIssue||=cached.issue
+      return
+    }
+    let page,issue
+    try{issue=inspectSlide(project,s,i,checkedIds,scene=>{page=scene})[0]||''}
+    catch(e){issue=e.message}
+    page??=layout(s,i,project)
+    let hasWeb=false
+    walk(page.layers,l=>{if(l.type==='webview')hasWeb=true})
+    if(hasWeb)hasWeb=webItems(page).length>0
+    slideChecks.pages[i]={source:s,id:s.id,issue,hasWeb}
+    firstIssue||=issue
     drawOn(btn.lastElementChild,page)
     if(i!==current) return
     activePage=page
@@ -1117,12 +1147,9 @@ function draw(all=false){
     $('kind').textContent=kinds[s.type||typeOf(s,i)]+'　/　16 ∶ 9'
     markSelection()
   })
-  try{
-    const errors=inspect(project)
-    const msg=errors[0]||activePage.warnings[0]||''
-    $('msg').textContent=msg;$('msg').title=msg
-    $('download').disabled=!!errors.length||exporting
-  }catch(e){$('msg').textContent=e.message;$('download').disabled=true}
+  const msg=firstIssue||activePage.warnings[0]||''
+  $('msg').textContent=msg;$('msg').title=msg
+  $('download').disabled=!!firstIssue||exporting
   for(const b of document.querySelectorAll('[data-export]')) b.classList.toggle('active',b.dataset.export===(project.mode||'balanced'))
 }
 function refresh(all=false){

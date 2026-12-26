@@ -408,24 +408,43 @@ function objectIds(layers){
   walk(layers,l=>map.set(l.id,map.size+2))
   return map
 }
-async function finishNative(blob,p,pages,office){
+// Cooperate at page and packaging boundaries. A caller can cancel an
+// operation while the current renderer finishes without receiving a partial ZIP.
+function checkDeckAbort(signal){
+  if(signal?.aborted)throw new DOMException('已取消演示文稿导出','AbortError')
+}
+function deckCheckpoint({signal,onStage}){
+  let tick=performance.now()
+  return async(stage,done=0,total=1)=>{
+    checkDeckAbort(signal)
+    if(onStage)onStage({stage,done,total})
+    checkDeckAbort(signal)
+    if(signal&&performance.now()-tick>=32){
+      await new Promise(resolve=>setTimeout(resolve,0))
+      tick=performance.now()
+      checkDeckAbort(signal)
+    }
+  }
+}
+async function finishNative(blob,p,pages,office,checkpoint){
   const zip=await JSZip.loadAsync(blob)
-  await normalizeParts(zip,p)
+  await checkpoint('normalize')
+  await normalizeParts(zip,p,checkpoint)
   const extensions=new Map(),files=new Map(),frameCache=new Map()
   const webWriter=office&&webExtensionWriter(zip,office)
   for(const [i,page] of pages.entries()){
+    await checkpoint('native',i,pages.length)
     const folder=page.master?'slideMasters':'slides'
     const stem=page.master?'slideMaster1':'slide'+(i+1)
     const path='ppt/'+folder+'/'+stem+'.xml'
     const relPath='ppt/'+folder+'/_rels/'+stem+'.xml.rels'
-    let xml=await zip.file(path).async('string')
-    const rels=await zip.file(relPath).async('string')
+    let [xml,rels]=await Promise.all([zip.file(path).async('string'),zip.file(relPath).async('string')])
     const writer=assetWriter(zip,extensions,files)
     const webRelations=[]
     const {layers,ids,images}=page
     const charts=new Map()
-    const original=xmlDoc(xml)
-    for(const frame of original.getElementsByTagNameNS(mainP,'graphicFrame')){
+    const frames=xml.includes('graphicFrame')?xmlDoc(xml).getElementsByTagNameNS(mainP,'graphicFrame'):[]
+    for(const frame of frames){
       const nv=frame.getElementsByTagNameNS(mainP,'cNvPr')[0]
       charts.set(nv.getAttribute('name'),frame)
     }
@@ -560,6 +579,7 @@ async function finishNative(blob,p,pages,office){
     const links=Array.from(targets,to=>'<Relationship Id="rIdJump'+to+'" Type="'+relNS+'/slide" Target="'+(page.master?'../slides/':'')+'slide'+to+'.xml"/>').join('')
     const references=Array.from(sources,([href,id])=>'<Relationship Id="'+id+'" Type="'+relNS+'/hyperlink" Target="'+xmlEscape(href)+'" TargetMode="External"/>').join('')
     zip.file(path,xml)
+    pages[i]=null
     zip.file(relPath,rels.replace('</Relationships>',()=>writer.relations()+webRelations.join('')+links+references+'</Relationships>'))
   }
   let types=await zip.file('[Content_Types].xml').async('string')
@@ -568,14 +588,25 @@ async function finishNative(blob,p,pages,office){
     types=types.replace('</Types>','<Default Extension="'+ext+'" ContentType="'+mime+'"/></Types>')
   }
   zip.file('[Content_Types].xml',types)
+  await checkpoint('compress')
   return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
 }
 async function exportDeck(input,options={}){
-  const p=prepareProject(options.mode?{...input,mode:options.mode}:input)
+  checkDeckAbort(options.signal)
+  const p=namedProject(options.mode?{...input,mode:options.mode}:input)
   const office=options.office?officeConfig(options.office):null
+  const checkpoint=deckCheckpoint(options),scenes=[],pageIds=new Set(),imagesForExport=new Map()
+  const errors=inspectHeader(p)
+  if(errors.length)throw Error(errors.join('\n'))
   await prepareFonts(p)
-  ensureValid(p)
-  const plan=enforceDelivery(p,office?'officeBundle':'pptx',options)
+  // The project is a private snapshot. Validate the exact scenes we write and
+  // release them after use. No geometry or decoded image is shared across runs.
+  for(const [i,s] of p.slides.entries()){
+    await checkpoint('layout',i,p.slides.length)
+    errors.push(...inspectSlide(p,s,i,pageIds,page=>{scenes[i]=page}))
+  }
+  if(errors.length)throw Error(errors.join('\n'))
+  const plan=enforceDelivery(p,office?'officeBundle':'pptx',options,scenes)
   const deck=new PptxGenJS()
   deck.layout='LAYOUT_WIDE';deck.author='映页';deck.title=p.name
   deck.theme={headFontFace:designToken(p,p.design?.tokens?.headingFont)||font,bodyFontFace:designToken(p,p.design?.tokens?.bodyFont)||font,lang:'zh-CN'}
@@ -587,18 +618,20 @@ async function exportDeck(input,options={}){
     let flatten=false
     walk(template.layers,l=>{if(layerEffects(l).length||l.type==='chart'||l.type==='media'||l.type==='webview') flatten=true})
     if(!flatten){
-      const images=await readyImages(template.layers)
+      const images=await readyImages(template.layers,imagesForExport)
       const layers=nativeUnits(exportLayers(template.layers,images,p.mode))
       masterPage={layers,ids:objectIds(layers),images,master:true}
     }
   }
   for(const [i,s] of p.slides.entries()){
-    const page=layout(s,i,p),slide=deck.addSlide()
+    await checkpoint('slides',i,p.slides.length)
+    const page=scenes[i],slide=deck.addSlide()
+    scenes[i]=null
     const own=masterPage&&s.master!==false&&!hasMasterOverrides(s)?page.layers.filter(l=>!l.master):page.layers
     if(office)walk(own,(l,parent)=>{
       if(l.type==='webview'&&(parent||l.matrix||l.rotate||l.flipH||l.flipV))throw Error('第 '+(i+1)+' 页「'+layerTitle(l)+'」请先移出组合并还原旋转、翻转或矩阵变换，再导出 PowerPoint 加载项包')
     })
-    const images=await readyImages(own)
+    const images=await readyImages(own,imagesForExport)
     const layers=nativeUnits(exportLayers(own,images,p.mode))
     const ids=objectIds(layers)
     slide.background={color:page.bg.slice(1)}
@@ -611,16 +644,24 @@ async function exportDeck(input,options={}){
     if(options.progress) options.progress(i+1,p.slides.length)
   }
   if(masterPage) pages.push(masterPage)
-  const blob=await finishNative(await deck.write({outputType:'blob',compression:true}),p,pages,office)
+  imagesForExport.clear()
+  await checkpoint('package')
+  // This ZIP is immediately opened again. Compress only the final package.
+  const intermediate=await deck.write({outputType:'uint8array',compression:false})
+  await checkpoint('package',1)
+  const blob=await finishNative(intermediate,p,pages,office,checkpoint)
+  await checkpoint('compress',1)
   if(plan){
-    const check=await verifyExport(blob,{plan})
+    await checkpoint('verify')
+    const check=await verifyExport(blob,{plan,signal:options.signal})
     if(!check.ok)throw Error(check.errors.join('\n'))
   }
+  await checkpoint('done',1)
   return blob
 }
 // PptxGenJS 4.0.1 puts the notes master after the slide list, and emits a
 // third axis ID even for two-axis plots. Keep the fix local to these parts.
-async function normalizeParts(zip,p){
+async function normalizeParts(zip,p,checkpoint){
   if(p.design?.tokens){
     const theme=xmlDoc(await zip.file('ppt/theme/theme1.xml').async('string'))
     const scheme=desc(theme,'clrScheme')
@@ -640,7 +681,9 @@ async function normalizeParts(zip,p){
   const master=pres.getElementsByTagNameNS(mainP,'notesMasterIdLst')[0]
   if(master) pres.documentElement.insertBefore(master,pres.getElementsByTagNameNS(mainP,'sldIdLst')[0])
   zip.file('ppt/presentation.xml',xmlSerializer.serializeToString(pres))
-  for(const file of zip.file(/^ppt\/charts\/chart\d+\.xml$/)){
+  const charts=zip.file(/^ppt\/charts\/chart\d+\.xml$/)
+  for(const [index,file] of charts.entries()){
+    await checkpoint('charts',index,charts.length)
     const doc=xmlDoc(await file.async('string'))
     // The generator sets pie-series defaults independently of its point
     // labels. Keep both levels in sync for readers using either one.
