@@ -398,7 +398,7 @@ function patchElement(input,index,id,changes){
 }
 function applyPatches(input,patches){
   if(!Array.isArray(patches)||!patches.length) throw Error('请提供非空 patches 数组')
-  const p=copyTree(input)
+  const p=copyTree(withProjectIds(input))
   for(const patch of patches) applyOne(p,patch)
   ensureValid(p)
   return p
@@ -492,9 +492,9 @@ function parseProject(value){
 window.Yingye=Object.freeze({
   importWeb:webPackage.importWeb,webProject:webPackage.webProject,
   readSpreadsheet,parseStatistics:statistics.parse,statisticsProject,
-  version:3,capabilities,prepareProject,planExport,verifyExport,auditRoundTrip,revision:contentId,fontReport,inspectDesign,updateDesign,planStates,expandStates,parseData,parseDataset,previewData,refreshData,applyDataPreview,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
+  version:3,capabilities,prepareProject,planExport,verifyExport,auditRoundTrip,revision:contentId,fontReport,inspectDesign,updateDesign,planStates,expandStates,parseData,parseDataset,previewData,refreshData,applyDataPreview,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:p=>inspect(withProjectIds(p)),warnings:p=>warningsFor(withProjectIds(p)),parse:parseProject,parseSVG:importSVG,importPptx,
   preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,exportInteractive,exportOfficeBundle,
-  inspectLayout,renderSlide,renderOverview,motionPlan:motionSummary,motionGraph,createTimeline,renderFrame,exportMovie,exportCaptions,detectOverlap,detectOverflow,checkContrast,
+  inspectLayout:(p=project,i)=>inspectLayout(withProjectIds(p),i),renderSlide,renderOverview,motionPlan:motionSummary,motionGraph,createTimeline,renderFrame,exportMovie,exportCaptions,detectOverlap,detectOverflow,checkContrast,
   compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,applyRevision,previewRevision,suggestLayout,refineLayout,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,
-  toCanvas:(p,index)=>asCanvas(p.slides[index],index,p)
+  toCanvas:(input,index)=>{const p=withProjectIds(input);return asCanvas(p.slides[index],index,p)}
 })

@@ -32,10 +32,70 @@ function byId(layers,id){
   walk(layers,l=>{if(l.id===id) result=l})
   return result
 }
+// Reserve explicit keys across the whole scope before assigning positional
+// ones. Master and component children acquire their own prefixes at expansion.
+// A repeated explicit ID is left alone for the validator to report.
+function nameLayers(layers){
+  if(!Array.isArray(layers))return layers
+  const reserved=new Set()
+  let missing=false
+  function scan(list,depth){
+    if(depth>32||!Array.isArray(list))return
+    for(const l of list){
+      if(l?.id==null)missing=true
+      else if(typeof l.id==='string'){
+        reserved.add(l.id)
+        if(l.id.includes('/'))reserved.add(l.id.split('/')[0])
+      }
+      if(l?.type==='group')scan(l.children,depth+1)
+    }
+  }
+  scan(layers,0)
+  if(!missing)return layers
+  function fill(list,prefix,depth){
+    if(depth>32||!Array.isArray(list))return list
+    return list.map((item,index)=>{
+      if(!item||typeof item!=='object'||Array.isArray(item))return item
+      const label=prefix+(index+1)
+      let l=item
+      if(l.id==null){
+        let id=label
+        while(reserved.has(id))id+='-'
+        reserved.add(id)
+        l={...l,id}
+      }
+      return l.type==='group'?{...l,children:fill(l.children,label+'.',depth+1)}:l
+    })
+  }
+  return fill(layers,'layer-',0)
+}
+function withProjectIds(input){
+  if(!Array.isArray(input?.slides))return input
+  const slideIds=new Set(input.slides.map(s=>s?.id))
+  const p={...input,slides:input.slides.map((s,i)=>{
+    if(!s||typeof s!=='object'||Array.isArray(s))return s
+    if(s.id==null){
+      let id='slide-'+(i+1)
+      while(slideIds.has(id))id+='-'
+      s={...s,id};slideIds.add(id)
+    }
+    if(s.type!=='canvas')return s
+    const layers=nameLayers(s.layers)
+    return layers===s.layers?s:{...s,layers}
+  })}
+  if(p.master)p.master=nameLayers(p.master)
+  if(p.components&&typeof p.components==='object'&&!Array.isArray(p.components)){
+    p.components=Object.fromEntries(Object.entries(p.components).map(([k,c])=>
+      [k,Array.isArray(c?.layers)?{...c,layers:nameLayers(c.layers)}:c]))
+  }
+  return p
+}
 function assignIds(p){
   for(const s of p.slides){
     s.id??=uid()
     if(s.type==='canvas') walk(s.layers,l=>{
+      if(!l||typeof l!=='object'||Array.isArray(l))throw Error('请检查图层格式')
+      if(l.type==='group'&&!Array.isArray(l.children))throw Error('请检查组合图层格式')
       if(l.wordArt&&l.type==='text'){Object.assign(l,expandArt(l));delete l.wordArt}
       l.id??=uid()
     })

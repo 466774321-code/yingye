@@ -57,7 +57,7 @@ function insert(s){
   const page=copyTree(s)
   page.id=uid()
   if(page.type==='canvas') walk(page.layers,l=>{l.id??=uid()})
-  if(s.id)copyBindings(project,s.id,page.id)
+  if(s.id)duplicatePageRecords(project,s.id,page.id)
   project.slides.splice(current+1,0,page)
   go(current+1,true)
 }

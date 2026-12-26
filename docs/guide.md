@@ -113,6 +113,10 @@ npm run film -- 工程.json 成片.mp4 1280 25 --actions=动作.json --cues=字�
 
 从「文件 → 追加 JSON、HTML 或 PPTX」插入另一份工程。追加时会重映射冲突页 ID、内部链接和同名素材，按原工程解析样式、组件与母版。遇到内容不同的同名字体文件会提示先统一字体。建议保存原始工程，方便回到独立母版和组件定义。
 
+复制页面时，映页会一起复制本页的数据绑定、交付要求、录制动作和校订字幕。移页按页面 ID 跟随。删页仅移除关联本页的记录和指向它的跳转，撤销可整批恢复。
+
+拼接工程 JSON 时，追加稿的逐页记录会跟随新的页面 ID。整稿的离线、外部运行时和交互限制按两份文稿中较严格的设置执行。任一方关闭了从讲稿生成字幕，拼稿后也保持关闭。全局播放设置和整稿旁白沿用当前文稿，追加稿的旁白不会叠加。页面顺序或时长变化后，请在动效时间轴复核旁白同步。浏览器接口 `Yingye.appendProject(当前工程, 追加工程, {onWarning: console.warn})` 可接收旁白与播放设置冲突提示。
+
 ### 交互分页与重置
 
 需要在方案 A 和 B 之间反复切换时，可以把各个状态展开为独立页面。先保存工程 JSON，创建两组内容、两个按钮和一个重置按钮。选「动效 → 交互分页 · 互斥与重置」，指定按钮和内容，再选择进入时是否先显示第一项。多对象内容可预先组合。点击「预览分页」，检查缩略图、入口、返回路径、备注和总页数。勾选确认后才会修改工程，可一次撤销。
@@ -255,7 +259,7 @@ Yingye.preview(expanded)
 
 在「检查 → 按交付格式检查」选择交付目标。可以分别查看普通 PPTX、交互 PPTX 和启动器、交互 HTML、静态阅览、PDF 和视频。选择项只切换检查视角。报告中的 `features` 表示该对象计划保留的能力，`diagnostics` 列出页、对象、损失原因和可选格式。网页代码和素材不会写入预检报告，分享前仍需检查自定义对象名、标识和诊断。
 
-AI 可先运行 `npm run plan -- --capabilities`，或调用 `Yingye.capabilities(target)` 获取格式、单位、动作约束和能力名称。首次生成自由画布后用 `Yingye.prepareProject(p)` 或 `npm run plan -- draft.json --prepare --out=stable.json` 取得带稳定 ID 的工程，后续修改请保留这些 ID。HTML 使用 `data-slide` 和 `data-id`。在 `planExport` 的 `pages[].sources` 中可查到每个 HTML 节点的路径、警告与实际输出 ID，内联文字和表格单元格可能共享一个对象。
+AI 可先运行 `npm run plan -- --capabilities`，或调用 `Yingye.capabilities(target)` 获取格式、单位、动作约束和能力名称。首次生成自由画布后用 `Yingye.prepareProject(p)` 或 `npm run plan -- draft.json --prepare --out=stable.json` 取得带稳定 ID 的工程，后续修改请保留这些 ID。匿名对象会避开同一作用域内手写的 ID，母版和组件实例分别使用自己的前缀。显式重复的 ID 仍需改正。HTML 使用 `data-slide` 和 `data-id`。在 `planExport` 的 `pages[].sources` 中可查到每个 HTML 节点的路径、警告与实际输出 ID，内联文字和表格单元格可能共享一个对象。
 
 下例要求第一页的标题能整段编辑、按钮能触发动画。可在工程顶层保存 `delivery`，也可只在单次调用中传入。如果换成静态格式，无法满足的要求会阻止导出。
 

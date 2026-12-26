@@ -1,7 +1,7 @@
 // The read-only handout never includes source code. Interactive export
 // adds isolated widgets and compact, individually timed painting layers.
 async function viewerData(input=project,options={}){
-  const p=copyTree(input)
+  const p=copyTree(withProjectIds(input))
   await prepareFonts(p)
   ensureValid(p)
   enforceDelivery(p,options.interactive===true?'interactiveHtml':'viewer',options)

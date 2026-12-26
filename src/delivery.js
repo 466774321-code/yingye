@@ -24,29 +24,10 @@ function capabilities(target='pptx'){
     statePages:{method:'jump',maxStates:maxPageStates,requiresPreview:true},dataBindings:Object.keys(bindingKinds),
     interactions:structuredClone(interactionSchema),limits:{webPackageBytes:24*1024*1024,localModules:256,moduleDepth:64}}
 }
-// A prepared copy supplies persistent keys to generators which started with
-// anonymous layers. Store the returned project to keep the keys on later edits.
 function namedProject(input){
-  const p=copyTree(input)
+  const p=copyTree(withProjectIds(input))
   if(!Array.isArray(p?.slides)||p.slides.some(s=>!s||typeof s!=='object'||Array.isArray(s)))ensureValid(p)
-  const slideIds=new Set(p.slides.map(s=>s.id))
-  function nameLayers(layers,prefix='layer-'){
-    if(!Array.isArray(layers))throw Error('请提供 layers 数组')
-    layers.forEach((l,index)=>{
-      if(!l||typeof l!=='object'||Array.isArray(l))throw Error('请检查图层格式')
-      const label=prefix+(index+1)
-      l.id??=label
-      if(l.type==='group')nameLayers(l.children,label+'.')
-    })
-  }
-  for(const [index,s] of p.slides.entries()){
-    if(s.id==null){
-      let name='slide-'+(index+1)
-      while(slideIds.has(name))name+='-'
-      s.id=name;slideIds.add(name)
-    }
-    if(s.type==='canvas')nameLayers(s.layers)
-  }
+  for(const s of p.slides)if(s.type==='canvas'&&!Array.isArray(s.layers))throw Error('请提供 layers 数组')
   return assignIds(p)
 }
 function prepareProject(input){
@@ -54,12 +35,16 @@ function prepareProject(input){
   ensureValid(p)
   return p
 }
-function planExport(input=project,options={}){return deliveryPlan(input,options)}
+function planExport(input=project,options={}){return deliveryPlan(withProjectIds(input),options)}
+function checkDelivery(settings){
+  const flags=['requireInteractive','allowExternalRuntime','offline']
+  const allowed=['requires',...flags]
+  if(typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).some(k=>!allowed.includes(k)))throw Error('工程 delivery 仅支持 '+allowed.join('、'))
+  if(settings.requires!==undefined&&!Array.isArray(settings.requires)||flags.some(k=>settings[k]!==undefined&&typeof settings[k]!=='boolean'))
+    throw Error('请检查交付要求和格式')
+}
 function deliveryPlan(input,options,validated){
-  if(input.delivery!=null){
-    const allowed=['requires','requireInteractive','allowExternalRuntime','offline']
-    if(typeof input.delivery!=='object'||Array.isArray(input.delivery)||Object.keys(input.delivery).some(k=>!allowed.includes(k)))throw Error('工程 delivery 仅支持 '+allowed.join('、'))
-  }
+  if(input.delivery!=null)checkDelivery(input.delivery)
   const request={...input.delivery,...options}
   const {target='pptx',mode=input.mode??'balanced',requires=[],requireInteractive=false,allowExternalRuntime=true,offline=false}=request
   const cap=capabilities(target),p={...input,mode}

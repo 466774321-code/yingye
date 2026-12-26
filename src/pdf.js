@@ -2,7 +2,7 @@
 // the visual layer exactly once. Links, bookmarks and an invisible Unicode
 // index remain distinct PDF objects. No media, scripts or remote fonts.
 async function exportPdf(input=project,options={}){
-  const p=copyTree(input)
+  const p=copyTree(withProjectIds(input))
   await prepareFonts(p)
   ensureValid(p)
   enforceDelivery(p,'pdf',options)

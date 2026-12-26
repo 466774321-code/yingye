@@ -90,7 +90,7 @@ $('delete').onclick=()=>{
   if(project.slides.length===1) return
   remember()
   const [removed]=project.slides.splice(current,1)
-  if(project.bindings)project.bindings=project.bindings.filter(b=>b.slideId!==removed.id)
+  const summary=removePageRecords(project,removed.id)
   let cleared=0
   function unlink(item){if(item.jump===removed.id){delete item.jump;cleared++}}
   for(const slide of project.slides){
@@ -107,7 +107,8 @@ $('delete').onclick=()=>{
   walk(project.master,unlink)
   for(const c of Object.values(project.components||{}))walk(c.layers,unlink)
   for(const s of Object.values(project.design?.styles||{}))unlink(s)
-  if(cleared)notify('同时移除 '+cleared+' 处指向该页的跳转，可撤销')
+  if(cleared)summary.push('指向该页的跳转 '+cleared+' 处')
+  if(summary.length)notify('同时移除'+summary.join('、')+'，可撤销')
   go(Math.min(current,project.slides.length-1),true)
 }
 $('newDeck').onclick=()=>loadProject({name:'未命名演示',theme:project.theme,slides:[blank()]})
@@ -125,16 +126,16 @@ $('save').onclick=()=>save(new Blob([JSON.stringify(project,null,2)],{type:'appl
 for(const id of ['openFile','appendFile'])$(id).onclick=()=>chooseFile('.pptx,.json,.html',async file=>{
   const pptx=file.name.toLowerCase().endsWith('.pptx')
   const result=pptx?await importPptx(file):{project:parseProject(await file.text())}
-  const incoming=result.project,append=id==='appendFile'
+  const incoming=result.project,append=id==='appendFile',warnings=[]
   if(append){
-    const next=await appendProject(project,incoming)
+    const next=await appendProject(project,incoming,{onWarning:msg=>warnings.push(msg)})
     loadProject(next,project.slides.length)
   }else{
     await prepareFonts(incoming)
     loadProject(incoming)
   }
   const tips=result.warnings?.slice(0,4).join('\n')
-  const message=[append?'已追加 '+incoming.slides.length+' 页，可整体撤销。':'',tips||(pptx?'请核对母版、字体及动画。':'')].filter(Boolean).join('\n')
+  const message=[append?'已追加 '+incoming.slides.length+' 页，可整体撤销。':'',...warnings,tips||(pptx?'请核对母版、字体及动画。':'')].filter(Boolean).join('\n')
   if(message)notify(message)
 })
 $('ai').onclick=()=>{
@@ -228,8 +229,10 @@ for(const id of ['apply','append']){
       if(id==='apply'){
         await prepareFonts(p);loadProject(p)
       }else{
-        const next=await appendProject(project,p)
+        const warnings=[]
+        const next=await appendProject(project,p,{onWarning:msg=>warnings.push(msg)})
         loadProject(next,project.slides.length)
+        if(warnings.length)notify(warnings.join('\n'))
       }
       $('modal').close()
     }catch(e){$('err').textContent=e.message}
