@@ -24,7 +24,7 @@ async function viewerData(input=project,options={}){
       const clip=inheritedClip(masks,l,parentId,matrix)
       if(!playback&&(box.x+box.w<=0||box.y+box.h<=0||box.x>=W||box.y>=H))continue
       const linked=l.jump||l.href||triggers.has(l.id)
-      const visible=linked||!playback&&clip?projectedHit(hitOutline(l,images.get(imageFor(l))),matrix,clip):null
+      const visible=linked||!playback&&clip?projectedHit(hitOutline(l,images.get(imageFor(l))),matrix,clip,!playback):null
       if(!playback&&visible&&!visible.length)continue
       if(l.type==='text')texts.push(l.text)
       else if(l.type==='formula')texts.push(l.formula)

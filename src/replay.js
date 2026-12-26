@@ -26,10 +26,12 @@ function hitOutline(l,img){
 }
 // Convex clip boundaries must keep the same winding even when an ancestor
 // flips its children. null means unrestricted, [] means completely clipped.
-function projectedHit(outline,matrix,clip){
+const hitViewport=[{x:0,y:0},{x:W,y:0},{x:W,y:H},{x:0,y:H}]
+function projectedHit(outline,matrix,clip,withinPage=false){
   if(clip&&!clip.length)return []
   let points=outline.map(([x,y])=>transformPoint(matrix,x,y))
   if(clip)points=intersectPolygon(points,clip)
+  if(withinPage)points=intersectPolygon(points,hitViewport)
   let area=0
   for(let i=0;i<points.length;i++){
     const a=points[i],b=points[(i+1)%points.length]
@@ -149,6 +151,7 @@ async function replayData(scene,width){
 function replayScript(){
   const names={clamp,entryMotion,exitMotion}
   return 'const startReplay=(()=>{\nconst W=1280,H=720\n'+
+    'const hitViewport='+JSON.stringify(hitViewport)+'\n'+
     Object.entries(names).map(([k,v])=>'const '+k+'='+v.toString()).join('\n')+'\n'+
     [wipeBounds,directionOf,easedTime,motionPhase,localMatrix,transformPoint,scalePose,cueLayers,interactionFrame,
       intersectPolygon,projectedHit,frameClip,widgetClip]
@@ -225,7 +228,7 @@ function startReaderReplay(host,record,hits,widgets,onFrame,updateButtons){
         const hidden=clipped||a<=0||!w||!h||mask?.length===0
         const poly=hits.get(l.id)
         if(poly){
-          const points=hidden?[]:projectedHit(l.hit,matrix,mask)
+          const points=hidden?[]:projectedHit(l.hit,matrix,mask,true)
           poly.style.display=points.length?'':'none'
           poly.setAttribute('points',points.map(p=>p.x+','+p.y).join(' '))
         }

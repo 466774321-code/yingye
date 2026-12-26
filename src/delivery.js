@@ -20,6 +20,7 @@ function capabilities(target='pptx'){
     modes:[...modes],native,web,dependencies:target==='officeBundle'?['PowerPoint','contentAddIn','HTTPS player','Office.js']:[],
     objectClicks:native?'experimental':target==='interactiveHtml'?'once':target==='video'?'recorded':'static',host:'HOST_NOT_RUN',
     timing:{stepUnit:'ms',anchors:['with','after'],absoluteStart:'at',scope:'sameStep'},
+    requirements:{fields:['slideId','objectId','ability'],optionalTargets:Object.keys(deliveryNames),defaultScope:'all'},
     groupFlow:{defaults:{...flowDefaults},directions:['row','column'],align:Object.keys(flowAlign),justify:Object.keys(flowJustify),unit:'px',export:'fixedFrames',reimport:'unchangedGroups'},
     layoutRepair:{defaults:layoutLimits({}),unit:'px',fields:[...revisionFields],scope:'canvasText'},
     mainSequence:native||['video','interactiveHtml'].includes(target)?Object.keys(motionLabels):[],
@@ -45,12 +46,26 @@ function checkDelivery(settings){
   if(settings.requires!==undefined&&!Array.isArray(settings.requires)||flags.some(k=>settings[k]!==undefined&&typeof settings[k]!=='boolean'))
     throw Error('请检查交付要求和格式')
 }
+function requirementsFor(list,target){
+  return list.filter(item=>{
+    if(!triggerKey(item?.slideId)||!triggerKey(item.objectId)||typeof item.ability!=='string'||!Object.hasOwn(abilityNames,item.ability))
+      throw Error('每项交付要求需要有效的 slideId、objectId 和 ability')
+    if(item.targets===undefined)return true
+    const targets=item.targets
+    if(!Array.isArray(targets)||!targets.length||new Set(targets).size!==targets.length||
+      targets.some(key=>typeof key!=='string'||!Object.hasOwn(deliveryNames,key)))
+      throw Error('交付要求 targets 应为不重复的非空格式列表，可选 '+Object.keys(deliveryNames).join('、'))
+    return targets.includes(target)
+  })
+}
 function deliveryPlan(input,options,validated){
   if(input.delivery!=null)checkDelivery(input.delivery)
   const request={...input.delivery,...options}
   const {target='pptx',mode=input.mode??'balanced',requires=[],requireInteractive=false,allowExternalRuntime=true,offline=false}=request
   const cap=capabilities(target),p={...input,mode}
   if(!Array.isArray(requires)||[requireInteractive,allowExternalRuntime,offline].some(v=>typeof v!=='boolean'))throw Error('请检查交付要求和格式')
+  const active=requirementsFor(requires,target)
+  const screen=['pdf','viewer','interactiveHtml'].includes(target)
   const scenes=validated||[]
   const errors=validated?[]:inspect(p,(page,i)=>{scenes[i]=page})
   const pages=[],diagnostics=[],needs=new Set(cap.dependencies)
@@ -69,17 +84,28 @@ function deliveryPlan(input,options,validated){
     const issue=(level,code,msg,id,alts)=>add(level,code,msg,{index,slideId,objectId:id},alts)
     for(const warning of page.warnings)issue('warning','LAYOUT_WARNING',warning)
     const hidden=new Set()
-    const inherited=new Set()
-    for(const {layer:l,parentId,box} of nodes){
+    const inherited=new Set(),masks=new Map(),mobile=new Set()
+    for(const {layer:l,parentId,box,matrix} of nodes){
       const rule=policies.get(l.id),native=cap.native&&rule.kind!=='raster'
-      const visible=!!l.opacity&&l.reveal!==0&&!hidden.has(parentId)
+      let visible=!!l.opacity&&l.reveal!==0&&!hidden.has(parentId),outside=false
       if(!visible)hidden.add(l.id)
+      if(screen&&visible){
+        const clip=inheritedClip(masks,l,parentId,matrix)
+        // An initially clipped actor can still enter its viewport later.
+        if(target==='interactiveHtml'&&(mobile.has(parentId)||layerEffects(l).some(a=>['move','spin','scale','zoom','left','rise'].includes(a.type))))
+          mobile.add(l.id)
+        if((clip||box.x<0||box.y<0||box.x+box.w>W||box.y+box.h>H)&&!projectedHit(hitOutline(l),matrix,clip,true).length){
+          if(mobile.has(l.id))issue('info','MOTION_VISIBILITY','初始位置不可见，请检查动效过程中的点击范围',l.id)
+          else{outside=true;visible=false}
+        }
+      }
       if(l.master||inherited.has(parentId))inherited.add(l.id)
       const features=[]
       let kind=cap.native?rule.kind:'static'
       const addFeature=(ability,allowed,description,alts)=>{
         if(allowed&&visible)features.push(ability)
-        else issue(requireInteractive?'error':'warning','INTERACTION_LOST',description,l.id,alts)
+        else issue(requireInteractive?'error':'warning','INTERACTION_LOST',
+          outside?'对象完全位于画布或组合可见范围之外，无法使用“'+abilityNames[ability]+'”':description,l.id,alts)
       }
       if(native){
         if(l.type!=='model3d'&&(imageFor(l)||(l.pictureFill?l.resolved:''))?.startsWith('data:image/webp;'))
@@ -131,10 +157,11 @@ function deliveryPlan(input,options,validated){
     if(!allowExternalRuntime)add('error','EXTERNAL_RUNTIME','本机播放器和加载项不符合本次交付要求',{},['interactiveHtml'])
     add(offline?'error':'info','OFFICE_RUNTIME','首次安装需联网、允许加载项并信任本机证书。运行还需访问 Office.js',{},['interactiveHtml'])
   }
-  for(const item of requires){
-    if(!triggerKey(item?.slideId)||!triggerKey(item.objectId)||!Object.hasOwn(abilityNames,item.ability))throw Error('每项交付要求需要有效的 slideId、objectId 和 ability')
-    const {slideId,objectId,ability}=item
-    const page=pages.find(v=>v.slideId===slideId),o=page?.objects.find(v=>v.objectId===objectId)
+  const bySlide=active.length?new Map(pages.map(v=>[v.slideId,v])):null,objectsBySlide=new Map()
+  for(const {slideId,objectId,ability} of active){
+    const page=bySlide.get(slideId)
+    if(page&&!objectsBySlide.has(page))objectsBySlide.set(page,new Map(page.objects.map(o=>[o.objectId,o])))
+    const o=objectsBySlide.get(page)?.get(objectId)
     if(!o?.features.includes(ability)){
       const msg=o?'无法保留“'+abilityNames[ability]+'”':'找不到要求保留的对象'
       add('error',o?'REQUIRED_ABILITY_LOST':'MISSING_OBJECT',msg,{index:page?.index,slideId,objectId,ability})
@@ -142,7 +169,7 @@ function deliveryPlan(input,options,validated){
   }
   return {version:1,target,mode,canExport:!diagnostics.some(v=>v.severity==='error'),host:'HOST_NOT_RUN',
     ...(['viewer','pdf'].includes(target)?{state:request.state??p.staticState??'all'}:{}),
-    dependencies:[...needs],summary,diagnostics,pages}
+    requirements:{active:active.length,total:requires.length},dependencies:[...needs],summary,diagnostics,pages}
 }
 function enforceDelivery(p,target,options={},validated){
   if(!p.delivery&&!['requires','requireInteractive','allowExternalRuntime','offline'].some(k=>k in options))return

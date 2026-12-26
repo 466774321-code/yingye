@@ -1039,6 +1039,7 @@ function deliveryPanel(){
       const errors=list.filter(d=>d.severity==='error')
       const title=errors.length?'未满足 '+errors.length+' 项要求':'可导出'
       help(title+' · '+s.objects+' 个对象，'+s.editableText+' / '+s.text+' 段文字可整段编辑。',report)
+      if(data.requirements.total)help('本格式检查 '+data.requirements.active+' / '+data.requirements.total+' 项对象要求。',report)
       if(s.webviews)help('网页 '+s.webviews+' 个，'+s.posters+' 个仅显示封面，'+s.online+' 个需联网。',report)
       if(s.clicks)help('单击触发源 '+s.clicks+' 个。PowerPoint 放映需要另行实测。',report)
       const rows=[...errors,...list.filter(d=>d.severity!=='error')]

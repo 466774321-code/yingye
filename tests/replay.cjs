@@ -132,6 +132,31 @@ async function test(page){
   assert.ok(handout.inside&&handout.count>=32)
   assert.deepEqual(handout.annotations,['75 315 375 465'])
   ok('静态 HTML 仅命中翻转椭圆容器的可见部分，PDF 链接收紧到可见外框，完全被裁的链接和检索文字不再导出')
+  const checks=await page.evaluate(async()=>{
+    const p=structuredClone(window.hitTestProject),api=Yingye
+    const req=id=>({slideId:'start',objectId:id,ability:id==='web'?'runWeb':'jump'})
+    const plan=(id,target,state)=>api.planExport(p,{target,state,requires:[req(id)]})
+    const results=['pdf','viewer','interactiveHtml'].map(target=>[plan('off',target).canExport,plan('hit',target).canExport])
+    const final=plan('hit','pdf','final')
+    const thrown=[]
+    for(const method of ['exportPdf','exportViewer','exportInteractive']){
+      try{await api[method](p,{requires:[req('off')]});thrown.push('')}
+      catch(e){thrown.push(e.message)}
+    }
+    const [container,widget]=p.slides[0].layers
+    widget.children[0].x=410
+    const hidden=plan('web','interactiveHtml')
+    const link=container.children[1]
+    link.animation={type:'move',dx:-650,dy:0,duration:120,trigger:'click'}
+    const motion=plan('off','interactiveHtml')
+    const visible=plan('off','pdf','final')
+    return {results,thrown,final:final.canExport,hidden:hidden.canExport,motion:motion.canExport,after:visible.canExport,
+      note:motion.diagnostics.some(d=>d.code==='MOTION_VISIBILITY'&&d.objectId==='off')}
+  })
+  assert.deepEqual(checks.results,[[false,true],[false,true],[false,true]])
+  assert.ok(checks.thrown.every(s=>s.includes('off'))&&!checks.final&&!checks.hidden)
+  assert.ok(checks.motion&&checks.after&&checks.note)
+  ok('分格式预检、真实导出与可见轮廓一致，拦截完全裁掉的跳转和网页，保留移动后进入画面的链接')
   await open('mask.html')
   const area=await reader.locator('#targets').boundingBox()
   const tap=(x,y)=>reader.mouse.click(area.x+x*area.width/1280,area.y+y*area.height/720)

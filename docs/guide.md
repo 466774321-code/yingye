@@ -327,10 +327,22 @@ if (plan.canExport) {
 }
 ~~~
 
+同一份工程可以同时交付可编辑的 PPTX 和只读副本。每项约定的 `targets` 是非空且不重复的格式数组。省略时该项适用于所有格式。未知格式、空数组、重复值会报错。
+
+~~~js
+p.delivery.requires = [
+  {slideId:'reveal', objectId:'title', ability:'editText', targets:['pptx','officeBundle']},
+  {slideId:'reveal', objectId:'button', ability:'click', targets:['pptx','interactiveHtml']}
+]
+~~~
+
+此时 `npm run export -- demo.json .build/demo.pptx --pdf --interactive` 会为 PPTX 检查两项约定，为交互 HTML 检查点击，为 PDF 生成静态副本。「检查 → 按交付格式检查」与 `planExport` 的 `requirements.active`、`requirements.total` 会显示本格式适用项数和总数。格式名称可用 `Yingye.capabilities().targets` 查询。
+
+- PDF 和静态 HTML 预检会按选定画面检查链接是否在画布和各层组合的可见范围内，交互 HTML 还检查网页和触发源。移动后可能进入画面的对象会提示 `MOTION_VISIBILITY`，请放映确认。同步预检按图框估算可见性，实际图片的透明像素、适应框留白与前景遮挡仍需目视复核。
 - `requireInteractive:true` 要求保留已有的动作、链接、媒体、模型和网页能力。`offline:true` 禁止运行依赖联网的网页或加载项。`allowExternalRuntime:false` 拒绝依赖本机播放器的打包方式。各选项默认不限制。特定对象用 `requires` 更精确。
 - 当约定无法满足时，`planExport` 给出 `canExport:false`，实际导出会拒绝。PPTX 带约定时还会回读成稿核验结构。命令行 `plan` 的退出码 0 表示通过本次检查，2 表示能力或文件不匹配，1 表示输入或执行错误。
 - `verifyExport` 检查幻灯片顺序、对象键、跳转、触发源与目标和工作簿等部件。它不代替 Open XML 架构验证或 PowerPoint 放映，`HOST_NOT_RUN` 表示没有采集记录，`STATIC_CAPTURED` 仅表示静态采集清单与成稿相符。放映需要另行验证。
-- 命令行 `export` 支持 `--plan` 随主文件另存预检、`--require-interactive`、`--offline` 和 `--no-runtime`。要求应用于同一次导出请求中的所有格式。要单独导出静态副本，请另发请求并明确放宽相应要求。
+- 命令行 `export` 支持 `--plan` 随主文件另存预检、`--require-interactive`、`--offline` 和 `--no-runtime`。这些命令行开关对同一次请求的所有格式生效。只对特定格式要求交互时，使用上面的 `targets`。
 
 ~~~sh
 npm run demo:triggers

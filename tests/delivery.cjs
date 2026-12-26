@@ -88,6 +88,45 @@ async function main(page){
   await page.locator('#deliveryTarget').selectOption('pptx')
   assert.match(await page.locator('#deliveryReport').textContent(),/2 个仅显示封面/)
   ok('编辑器按目标格式切换交付预检')
+  const scoped=await run(async()=>{
+    const api=Yingye,editing={slideId:'one',objectId:'title',ability:'editText',targets:['pptx','officeBundle']}
+    const link={slideId:'one',objectId:'title',ability:'jump',targets:['pdf','viewer','interactiveHtml']}
+    const p={name:'同稿多格式',delivery:{requires:[editing,link]},slides:[
+      {id:'one',type:'canvas',layers:[{id:'title',type:'text',text:'前往结论',x:50,y:90,w:480,h:90,jump:'two'}]},
+      {id:'two',type:'canvas',layers:[]}]}
+    const before=JSON.stringify(p)
+    const results=['pptx','pdf','viewer','interactiveHtml','video'].map(target=>{
+      const plan=api.planExport(p,{target})
+      return [plan.canExport,plan.requirements.active,plan.requirements.total]
+    })
+    const files=await Promise.all([api.exportPptx(p),api.exportPdf(p,{width:480}),api.exportViewer(p,{width:480}),api.exportInteractive(p,{width:480})])
+    const invalid=[]
+    for(const targets of [null,[],['unknown'],['pptx','pptx'],'pptx',[['pptx']]]){
+      try{api.planExport(p,{requires:[{...editing,targets}]});invalid.push(false)}
+      catch(e){invalid.push(/targets/.test(e.message))}
+    }
+    const always=api.planExport(p,{target:'pdf',requires:[{...editing,targets:undefined}]})
+    const blocked=api.planExport(p,{target:'pdf',requires:[{...link,objectId:'missing'}]})
+    const copy=await api.appendProject(p,p)
+    const merged=api.planExport(copy,{target:'pdf'})
+    window.scopedTest=p
+    return {results,retained:JSON.stringify(p)===before,invalid,sizes:files.map(b=>b.size),
+      always:always.canExport,blocked:blocked.canExport,merged:[merged.canExport,merged.requirements]}
+  })
+  assert.deepEqual(scoped.results,[[true,1,2],[true,1,2],[true,1,2],[true,1,2],[true,0,2]])
+  assert.ok(scoped.retained&&scoped.invalid.every(Boolean)&&scoped.sizes.every(n=>n>1500))
+  assert.equal(scoped.always,false)
+  assert.equal(scoped.blocked,false)
+  assert.deepEqual(scoped.merged,[true,{active:2,total:4}])
+  await run(()=>Yingye.preview(window.scopedTest))
+  await page.click('[data-tab="review"]')
+  assert.ok(await page.isVisible('#deliveryTarget'))
+  await page.selectOption('#deliveryTarget','pdf')
+  assert.match(await page.textContent('#deliveryReport'),/本格式检查 1 \/ 2 项对象要求/)
+  await page.selectOption('#deliveryTarget','video')
+  assert.match(await page.textContent('#deliveryReport'),/本格式检查 0 \/ 2 项对象要求/)
+  fs.writeFileSync(out('scoped.json'),JSON.stringify(await run(()=>window.scopedTest)))
+  ok('同稿分格式要求可编辑与跳转，拼稿和预检保留适用范围，空列表、重复、拼错及旧约束均严格处理')
   const p=await run(()=>window.mixed)
   fs.writeFileSync(out('src.json'),JSON.stringify(p))
 }
@@ -96,6 +135,10 @@ function invoke(script,args,code){
   assert.equal(v.status,code,(v.stderr||v.stdout||'').slice(-700))
 }
 async function cli(){
+  invoke('export',[out('scoped.json'),out('scoped.pptx'),'--plan','--pdf','--viewer','--interactive'],0)
+  for(const f of ['scoped.pptx','scoped.pdf','scoped-viewer.html','scoped-interactive.html'])assert.ok(fs.statSync(out(f)).size>1500)
+  assert.deepEqual(JSON.parse(fs.readFileSync(out('scoped.plan.json'))).requirements,{active:1,total:2})
+  ok('命令行按对象约定，在一次导出中同时生成可编辑 PPTX、PDF、静态和交互 HTML')
   invoke('plan',[out('src.json'),'--require-interactive','--out='+out('blocked.json')],2)
   assert.equal(JSON.parse(fs.readFileSync(out('blocked.json'))).canExport,false)
   invoke('export',[out('src.json'),out('test.pptx'),'--live','--plan','--require-interactive'],0)

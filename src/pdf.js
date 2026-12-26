@@ -107,7 +107,7 @@ async function exportPdf(input=project,options={}){
       const clip=inheritedClip(masks,l,parentId,m)
       if(b.x+b.w<=0||b.y+b.h<=0||b.x>=W||b.y>=H)continue
       const url=sourceLink(l.href)
-      const visible=clip||url||l.jump?projectedHit(hitOutline(l,images.get(imageFor(l))),m,clip):null
+      const visible=clip||url||l.jump?projectedHit(hitOutline(l,images.get(imageFor(l))),m,clip,true):null
       if(visible&&!visible.length)continue
       if((l.jump&&byPage.has(l.jump))||url){
         const link=intersect(bounds(visible),{x:0,y:0,w:W,h:H})
