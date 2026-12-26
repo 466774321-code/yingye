@@ -149,7 +149,10 @@ function contrastProblems(page,images){
   function check(l,matrix,alpha){
     const m=matrix.multiply(localMatrix(l))
     if(l.type==='group'&&m.is2D){
-      for(const child of l.children) check(child,childrenMatrix(l,matrix),alpha*l.opacity)
+      if(l.clip){c.save();c.setTransform(m);c.clip(geometry(l));c.resetTransform()}
+      const inner=childrenMatrix(l,matrix)
+      for(const child of l.children)check(child,inner,alpha*l.opacity)
+      if(l.clip)c.restore()
       return
     }
     if(l.type!=='text'){

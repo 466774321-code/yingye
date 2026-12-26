@@ -432,6 +432,13 @@ function compileLayers(input,projectData={},dest={}){
     if(!['normal','screen','overlay','multiply','lighten','darken','difference',undefined].includes(l.blend)) throw Error('不支持此混合模式')
     if(l.type==='group'){
       if(!Array.isArray(l.children)||!positive(l.viewW??l.w)||!positive(l.viewH??l.h)) throw Error('请检查组合与内部尺寸')
+      if(l.clipRadii!=null){
+        if(!Array.isArray(l.clipRadii)||l.clipRadii.length!==4||!l.clipRadii.every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>Number.isFinite(v)&&v>=0)))
+          throw Error('组合的四个裁剪圆角各需要两个非负半径')
+        const viewW=l.viewW||l.w,viewH=l.viewH||l.h
+        l.clipRadii=boxRadii(viewW,viewH,l.clipRadii)
+        l.cut={d:boxContour(viewW,viewH,l.clipRadii).d,viewW,viewH}
+      }
       l.children=l.children.map((c,i)=>compile(c,label+'.'+(i+1),depth+1)).filter(c=>!c.hidden)
     }
     if(l.exportAs==='image'&&(preserveChildren(l)||l.type==='media'||l.type==='model3d'))throw Error('请保留独立动效、交互、模型、媒体和指定原生导出的子对象，改为逐项转图')

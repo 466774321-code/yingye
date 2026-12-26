@@ -122,4 +122,82 @@ async function decomposition(page){
   ok('圆角容器保留标题和跳转，纯色装饰裁为可改路径，渐变仅局部转图，回读像素平均误差均小于 0.45')
   ok('透视组合投影为独立矢量和近似旋转文本，触发源与目标的引用保持一致')
 }
-withStudio(async page=>{await vectors(page);await typography(page);await decomposition(page)}).catch(e=>{console.error(e);process.exitCode=1})
+async function clippedPhotos(page){
+  const data=await page.evaluate(async()=>{
+    const api=Yingye
+    const radii=['0','32px','50%','24px 94px 0 24px / 45px 110px 0 64px']
+    const cards=radii.map((radius,i)=>'<div data-id="card'+i+'" style="position:absolute;overflow:hidden;left:'+
+      (40+i%2*615)+'px;top:'+(45+Math.floor(i/2)*330)+'px;width:520px;height:275px;border-radius:'+radius+'">'+
+      '<img data-id="pic'+i+'" src="lake" style="position:absolute;width:640px;height:310px;left:-90px;top:-18px;object-fit:cover;object-position:25% 75%"></div>')
+    const p=api.parse('<article data-slide="cards">'+cards.join('')+'</article>')
+    const sample=api.toCanvas(p,0)
+    // A different child coordinate system, unequal picture and frame sizes,
+    // and a noncentral contain fit exercise both axes of the local transform.
+    p.slides.push({type:'canvas',id:'rotated',layers:[
+      {id:'frame',type:'group',x:110,y:110,w:620,h:410,viewW:460,viewH:300,clip:true,radius:56,children:[
+        {type:'image',id:'portrait',src:'lake',fit:'contain',x:-86,y:-100,w:620,h:560,rotate:17,flipV:true,focusY:.4,alt:'photo',jump:'cards'}
+      ]},
+      {id:'second',type:'group',x:820,y:110,w:380,h:390,clip:true,radius:30,children:[
+        {type:'image',id:'crop',src:'lake',x:-44,y:-65,w:490,h:510,mask:'ellipse',flipH:true,
+          crop:{left:.06,top:.1,right:.18,bottom:.13},animation:{type:'fade'}}
+      ]}
+    ]})
+    p.delivery={requires:[...radii.map((_,i)=>({slideId:'cards',objectId:'pic'+i,ability:'replaceImage'})),
+      {slideId:'rotated',objectId:'portrait',ability:'replaceImage'},{slideId:'rotated',objectId:'portrait',ability:'jump'},
+      {slideId:'rotated',objectId:'crop',ability:'animate'}]}
+    const stable=JSON.stringify(p)
+    const plan=api.planExport(p),blob=await api.exportPptx(p),back=(await api.importPptx(blob)).project
+    const zip=await JSZip.loadAsync(blob),part='ppt/slides/slide1.xml'
+    const doc=xmlDoc(await zip.file(part).async('string')),pictures=Array.from(doc.getElementsByTagNameNS(mainP,'pic'))
+    const checks=[]
+    for(const i of [0,1]){
+      const result=await api.compareExport(p,i,await api.renderSlide(back,i))
+      checks.push([result.mae,result.changedRatio])
+    }
+    const report=await api.auditRoundTrip(p,blob),media=Object.keys(zip.files).filter(n=>/^ppt\/media\/.+/.test(n))
+    const original='data:image/jpeg;base64,'+await zip.file(media[0]).async('base64')===photos.lake
+    const custom=pictures.every(pic=>desc(pic,'custGeom'))
+    const rect=desc(pictures[0],'srcRect')
+    for(const side of ['l','t','r','b'])rect.setAttribute(side,side==='l'?'12000':'0')
+    const point=desc(desc(pictures[1],'custGeom'),'pt')
+    point.setAttribute('x',String(num(point,'x')+100000))
+    zip.file(part,xmlSerializer.serializeToString(doc))
+    const changed=await zip.generateAsync({type:'blob'}),edited=(await api.importPptx(changed)).project
+    const diff=await api.auditRoundTrip(p,changed,{reopen:false})
+    const invalid=structuredClone(sample)
+    invalid.layers.find(l=>l.id==='card2').clipRadii=[[20,30]]
+    const broken=api.validate({name:'invalid',slides:[invalid]})
+    const visual=api.planExport(p,{mode:'visual'})
+    const explicit=structuredClone(p)
+    explicit.slides[1].layers[0].children[0].exportAs='image'
+    window.clipProject=p
+    return {checks,original,unchanged:stable===JSON.stringify(p),custom,count:pictures.length,files:media.length,
+      issues:report.issues.filter(i=>i.code!=='APPROXIMATION'),ok:report.ok,features:plan.pages[0].objects.filter(v=>v.features.includes('replaceImage')).length,
+      rotatedWarning:plan.diagnostics.some(i=>i.objectId==='portrait'&&i.message.includes('旋转蒙版')),
+      focus:byId(back.slides[0].layers,'pic0').focusX,edited:byId(edited.slides[0].layers,'pic0').crop,
+      changed:diff.issues.map(v=>[v.code,v.objectId]),corners:sample.layers.find(l=>l.id==='card3').clipRadii,
+      invalid:broken.length,visual:visual.canExport,forced:api.planExport(explicit).canExport}
+  })
+  assert.ok(data.ok&&data.unchanged&&data.original&&data.custom&&data.rotatedWarning)
+  assert.equal(data.count,4);assert.equal(data.features,4);assert.equal(data.files,1)
+  assert.equal(data.focus,.25);assert.equal(data.edited.left,.12)
+  assert.deepEqual(data.corners,[[24,45],[94,110],[0,0],[24,64]])
+  assert.ok(data.invalid&&!data.visual&&!data.forced)
+  assert.deepEqual(data.issues,[])
+  assert.ok(data.checks.every(([mae,ratio])=>mae<.1&&ratio<.002),JSON.stringify(data.checks))
+  for(const [kind,id] of [['PICTURE_CROP_CHANGED','pic0'],['PICTURE_MASK_CHANGED','pic1']])
+    assert.ok(data.changed.some(([k,v])=>k===kind&&v===id),JSON.stringify(data.changed))
+  await exportPptx(page,path.join(dir,'clip-photos.pptx'),'clipProject')
+  ok('网页矩形、圆角、椭圆与非对称圆角容器输出可替换图片，六个对象共用一份原图，保留取景、翻转、动效和跳转')
+  ok('两轮核对保留图片蒙版，外部修改取景范围和路径可分别定位，明确要求可替换时拒绝转图')
+  await page.evaluate(()=>{Yingye.preview(clipProject,1);choose('frame')})
+  await page.selectOption('#groupClip','ellipse')
+  assert.deepEqual(await page.evaluate(()=>slideNow().layers[0].clipRadii),Array(4).fill([230,150]))
+  await page.selectOption('#groupClip','custom')
+  await page.getByLabel('左上 横向',{exact:true}).fill('38')
+  assert.equal(await page.evaluate(()=>slideNow().layers[0].clipRadii[0][0]),38)
+  await page.click('#undo')
+  assert.equal(await page.evaluate(()=>slideNow().layers[0].clipRadii[0][0]),24)
+  ok('编辑器按组合内部坐标建立椭圆和分角裁剪，支持撤销')
+}
+withStudio(async page=>{await vectors(page);await typography(page);await decomposition(page);await clippedPhotos(page)}).catch(e=>{console.error(e);process.exitCode=1})

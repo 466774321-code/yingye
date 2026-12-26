@@ -411,11 +411,12 @@ function webLayout(s,p={}){
       }
       if(w&&h)children.push(...edges)
       if(!children.length)return []
+      const clipRadii=clipping&&outline.type!=='rect'?corners:undefined
       const clipped=clipping&&children.some(c=>{
         if(c.id===id+'-bg'||c.id.startsWith(id+'-fill')||edges.includes(c))return false
         const b=bounds(boxCorners(c))
         return b.x<-.1||b.y<-.1||b.x+b.w>w+.1||b.y+b.h>h+.1||
-          (radius>0&&Math.min(b.x,w-b.x-b.w)<radius&&Math.min(b.y,h-b.y-b.h)<radius)
+          corners.some(([rx,ry],i)=>(i===0||i===3?b.x:w-b.x-b.w)<rx&&(i<2?b.y:h-b.y-b.h)<ry)
       })
       const mustGroup=d.group!=null||angle||d.enter||d.effects||d.morph||d.exportAs||d.jump||d.href||d.id||fx.opacity!==1||fx.blur||fx.backdrop||fx.blend!=='normal'||clipped
       if(children.length===1&&d.group==null&&!clipped){
@@ -426,7 +427,7 @@ function webLayout(s,p={}){
         }
       }
       if(!mustGroup||!w||!h) return children.map(c=>({...c,x:c.x+box.x,y:c.y+box.y}))
-      return [applyMatrix({...box,...meta,...fx,type:'group',children,radius,clip:clipped},angle)]
+      return [applyMatrix({...box,...meta,...fx,type:'group',children,radius,clip:clipped,...(clipped&&clipRadii?{clipRadii}:{})},angle)]
     }
     const raw=visit(root,origin,'html')
     if(!raw.length) throw Error('网页内容为空')

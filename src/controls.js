@@ -440,6 +440,28 @@ function editData(t){
     if(t.rowHeights)action(ed,'均分行高',()=>mutate(()=>delete t.rowHeights),'full ghost')
   }
 }
+function editClip(t){
+  const layer=byId(activePage.layers,t.id)||t
+  const w=layer.viewW||layer.w,h=layer.viewH||layer.h,round=Math.min(24,w/4,h/4)
+  const key=!t.clip?'none':t.clipRadii?t.clipRadii.every(([x,y])=>x===w/2&&y===h/2)?'ellipse':'custom':
+    t.radius?'rounded':'rect'
+  field(ed,'组合裁剪','select',key,v=>{
+    t.clip=v!=='none'
+    if(v==='custom'||v==='ellipse')t.clipRadii=Array.from({length:4},()=>v==='ellipse'?[w/2,h/2]:[round,round])
+    else delete t.clipRadii
+    if(v==='rounded')t.radius=round
+    else delete t.radius
+  },{values:{none:'不裁剪',rect:'矩形',rounded:'圆角矩形',ellipse:'椭圆',custom:'分别设置四角'},rebuild:true}).id='groupClip'
+  if(key==='rounded')numeric(ed,'裁剪圆角',t,'radius',t.radius,0)
+  if(key==='custom'){
+    const grid=row(ed,'numbers')
+    for(const [i,label] of ['左上','右上','右下','左下'].entries()){
+      const pair=t.clipRadii[i]
+      numeric(grid,label+' 横向',pair,0,pair[0],0)
+      numeric(grid,label+' 纵向',pair,1,pair[1],0)
+    }
+  }
+}
 function editLayer(t){
   const refs=selectedRefs()
   const multiple=refs.length>1
@@ -517,6 +539,7 @@ function editLayer(t){
     help('映页放映时可拖动模型。相邻页中同一模型使用相同平滑切换名称，可以在两种姿态之间转动。')
   }
   if(t.type==='group'){
+    editClip(t)
     stackEditor(t)
     help('组合内有 '+t.children.length+' 个对象，可在图层中选择子对象。')
     action(ed,'查看图层',()=>{panel='layers';edit()},'full ghost')

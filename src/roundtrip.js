@@ -48,6 +48,34 @@ async function sameImagePixels(original,recovered){
     return true
   }finally{c.width=c.height=1}
 }
+// Compare the visible source window and the actual picture outline. Group
+// scaling can change the path's coordinate system without changing its shape.
+function samePictureOutline(l,r,a,b){
+  if((l.mask==='ellipse')!==(r.mask==='ellipse')||!!l.cut!==!!r.cut)return false
+  if(!l.cut){
+    const radius=(t,g)=>Math.min(.5,(t.radius||0)/Math.min(g.dw,g.dh))
+    return Math.abs(radius(l,a)-radius(r,b))<.00002
+  }
+  const left=l.cut.commands,right=r.cut.commands
+  return left.length===right.length&&left.every((cmd,i)=>{
+    const match=right[i]
+    return cmd.length===match.length&&cmd[0]===match[0]&&cmd.slice(1).every((v,j)=>{
+      const axis=j%2?'viewH':'viewW'
+      return Math.abs(v/l.cut[axis]-match[j+1]/r.cut[axis])<.00002+.0002*(1/l.cut[axis]+1/r.cut[axis])
+    })
+  })
+}
+function plannedPictureClips(scene,mode){
+  const map=new Map()
+  function visit(list){
+    for(const {l,list:children,pictureClip} of list){
+      if(pictureClip)map.set(l.id,{l,pictureClip})
+      if(children)visit(children)
+    }
+  }
+  visit(nativePlan(scene.layers,mode).tree)
+  return map
+}
 async function auditContent(before,after,plan,add){
   const conversions=new Map()
   const totals={pages:before.slides.length,objects:0,matched:0,text:0,tables:0,charts:0,assets:0,links:0,clicks:0,posters:0,raster:0}
@@ -61,6 +89,7 @@ async function auditContent(before,after,plan,add){
     const scene=pageAt(before,index),next=pageAt(after,index)
     const actual=new Map(nodesOf(next).map(n=>[n.layer.id,n]))
     const policies=new Map(expected.objects.map(o=>[o.objectId,o]))
+    let clips
     const flattened=new Set(),seen=new Set()
     if(slide.title&&slide.title!==current.title)report('TITLE_CHANGED','页面标题发生变化')
     if(normal(presentationNotes(slide,scene.layers,before))!==normal(current.notes))report('NOTES_CHANGED','讲稿或素材署名发生变化')
@@ -137,6 +166,20 @@ async function auditContent(before,after,plan,add){
         report('RESOURCE_CHANGED','内嵌资源缺失或内容发生变化',id)
       }
       if(l.type==='image'||l.pictureFill)await resource(l.resolved,r.resolved)
+      if(l.type==='image'){
+        if(want.kind==='approx')clips??=plannedPictureClips(scene,plan.mode)
+        const planned=clips?.get(id)
+        if(want.kind==='native'||planned){
+          const img=await getImage(l.resolved).promise
+          if(img){
+            const expected=planned?clippedPicture(planned.l,planned.pictureClip,img):l
+            const a=imageGeometry(expected,img),b=imageGeometry(r,img)
+            if(['left','right','top','bottom'].some(k=>Math.abs(a[k]-b[k])>.00002))
+              report('PICTURE_CROP_CHANGED','图片的原图取景范围发生变化',id,'warning')
+            if(!samePictureOutline(expected,r,a,b))report('PICTURE_MASK_CHANGED','图片裁剪轮廓发生变化',id,'warning')
+          }
+        }
+      }
       if(l.type==='media'){await resource(l.src,r.src);await resource(l.poster,r.poster)}
       if(l.type==='model3d')await resource(modelInfo(l).data,modelInfo(r).data)
     }

@@ -32,14 +32,16 @@ function clipArea(g){
   const w=g.viewW||g.w,h=g.viewH||g.h,sx=w/g.w,sy=h/g.h
   const path=new Path2D()
   path.addPath(geometry(g),new DOMMatrix().scale(sx,sy))
-  return {w,h,path,radius:Math.min(g.radius||0,g.w/2,g.h/2),sx,sy}
+  return {w,h,path,radius:Math.min(g.radius||0,g.w/2,g.h/2),sx,sy,
+    corners:g.clipRadii,outline:g.cut?.d,boundary:g.clipRadii&&roundedBoundary(w,h,0,0,g.clipRadii)}
 }
 function crossesClip(l,area){
-  const {w,h,path,radius,sx,sy}=area
+  const {w,h,path,radius,sx,sy,outline}=area
   // Warped text, reflections and path lettering may paint beyond their box.
   if(l.warp||l.reflection||l.textPath||l.glow)return true
-  if(!l.matrix&&!l.rotate&&l.type==='rect'&&l.x===0&&l.y===0&&l.w===w&&l.h===h&&
-    (l.radius||0)>=radius*Math.max(sx,sy)&&!l.blur&&!l.shadow&&(!l.stroke||l.stroke.align==='inside'))return false
+  if(!l.matrix&&!l.rotate&&!l.flipH&&!l.flipV&&l.x===0&&l.y===0&&l.w===w&&l.h===h&&
+    !l.blur&&!l.shadow&&(!l.stroke||l.stroke.align==='inside')&&
+    (outline?l.type==='path'&&l.d===outline:l.type==='rect'&&(l.radius||0)>=radius*Math.max(sx,sy)))return false
   const extra=(l.shadow?l.shadow.blur*2+Math.max(Math.abs(l.shadow.x),Math.abs(l.shadow.y)):0)+
     (l.blur||0)*3+(l.stroke?.align==='inside'?0:(l.stroke?.width||0)/2)
   const corners=boxCorners(l)
@@ -47,23 +49,25 @@ function crossesClip(l,area){
     const b=bounds(corners)
     corners.push(...boxCorners({x:b.x-extra,y:b.y-extra,w:b.w+extra*2,h:b.h+extra*2}))
   }
-  return corners.some(p=>p.x<-.01||p.x>w+.01||p.y<-.01||p.y>h+.01||radius&&!ctx.isPointInPath(path,p.x,p.y))
+  return corners.some(p=>p.x<-.01||p.x>w+.01||p.y<-.01||p.y>h+.01||(radius||outline)&&!ctx.isPointInPath(path,p.x,p.y))
 }
 function cropRect(l,area){
-  if(area.radius||l.type!=='rect'||l.matrix||l.rotate||l.radius||l.stroke||l.shadow||l.blur||l.backdrop||
+  if(area.radius||area.corners||l.type!=='rect'||l.matrix||l.rotate||l.radius||l.stroke||l.shadow||l.blur||l.backdrop||
     l.gradient||l.pictureFill||l.morph||layerEffects(l).length||l[triggerMember])return null
   const x=Math.max(0,l.x),y=Math.max(0,l.y),w=Math.min(area.w,l.x+l.w)-x,h=Math.min(area.h,l.y+l.h)-y
   return w>.001&&h>.001?{...l,x,y,w,h}:null
 }
-// Intersect solid fills with a convex rectangular or round-rect viewport.
-// The chord tolerance is in canvas pixels. Images, gradients, outlines and
-// blend effects use the isolated fallback to preserve their paint coordinates.
-function roundedBoundary(w,h,rx=0,ry=rx){
+// Convex viewport shared by editable shape outlines and picture masks.
+// Corners follow CSS order (TL, TR, BR, BL). Walk clockwise from the top.
+function roundedBoundary(w,h,rx=0,ry=rx,corners){
   rx=Math.min(w/2,rx);ry=Math.min(h/2,ry)
-  if(!rx||!ry)return [{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}]
-  const steps=clamp(Math.ceil(Math.PI/4/Math.acos(Math.max(-1,1-.08/Math.max(rx,ry)))),3,96)
+  if(!corners&&(!rx||!ry))return [{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}]
   const points=[]
-  for(const [i,[cx,cy]] of [[w-rx,ry],[w-rx,h-ry],[rx,h-ry],[rx,ry]].entries()){
+  for(let i=0;i<4;i++){
+    if(corners){[rx,ry]=corners[(i+1)%4]}
+    const cx=i<2?w-rx:rx,cy=i===0||i===3?ry:h-ry
+    if(!rx||!ry){points.push({x:cx,y:cy});continue}
+    const steps=clamp(Math.ceil(Math.PI/4/Math.acos(Math.max(-1,1-.08/Math.max(rx,ry)))),3,96)
     for(let k=0;k<=steps;k++){
       const a=(i-1+k/steps)*Math.PI/2
       points.push({x:cx+rx*Math.cos(a),y:cy+ry*Math.sin(a)})
@@ -89,6 +93,30 @@ function intersectPolygon(points,mask){
     points=next
   }
   return points
+}
+function canClipPicture(l){
+  return l.type==='image'&&!l.matrix&&!l.cut&&!l.stroke?.width&&!l.shadow&&!l.blur&&!l.backdrop&&
+    (!l.blend||l.blend==='normal')&&l.exportAs!=='image'&&!l.morph&&
+    layerEffects(l).every(a=>['appear','fade','fadeOut','hide','wipe','wipeOut'].includes(a.type))
+}
+// Compose the viewport and the picture's own outline in group coordinates.
+// DrawingML can clip the full-resolution picture with a custom geometry.
+// Leave srcRect and the picture transform intact, including flips and focus.
+function clippedPicture(l,area,img){
+  const {dx,dy,dw,dh}=imageGeometry(l,img)
+  const matrix=localMatrix(l).translate(dx,dy),inverse=matrix.inverse()
+  const ellipse=l.mask==='ellipse',r=Math.min(l.radius||0,dw/2,dh/2)
+  const outline=roundedBoundary(dw,dh,ellipse?dw/2:r,ellipse?dh/2:r)
+    .map(({x,y})=>transformPoint(matrix,x,y))
+  area.boundary??=roundedBoundary(area.w,area.h,area.radius*area.sx,area.radius*area.sy)
+  const clipped=intersectPolygon(outline,area.boundary)
+  if(clipped.length<3)return {...l,opacity:0}
+  const points=clipped.map(({x,y})=>transformPoint(inverse,x,y))
+  const box=bounds(points)
+  if(Math.min(box.w,box.h)<.001)return {...l,opacity:0}
+  const d=points.map(({x,y},i)=>(i?'L':'M')+x.toFixed(5)+' '+y.toFixed(5)).join('')+'Z'
+  const mask={d,viewW:dw,viewH:dh}
+  return {...l,radius:0,mask,cut:{...mask,commands:pathCommands(d)}}
 }
 function solidOutline(l,area){
   if(!['rect','ellipse'].includes(l.type)||l.stroke||l.shadow||l.blur||l.backdrop||l.gradient||l.pictureFill||
@@ -132,9 +160,9 @@ function nativePose(l){
 }
 function nativePlan(layers,mode='balanced'){
   const policies=new Map()
-  function level(items,mode,clip,inherit){
+  function level(items,mode,clip,inherit,rotated=false){
     return items.map(original=>{
-      let l=original,mask=null
+      let l=original,mask=null,pictureClip=null
       const edit=l.exportAs==='native'?'edit':mode
       let policy=exportPolicy(l,edit)
       if(clip&&crossesClip(l,clip)){
@@ -143,7 +171,11 @@ function nativePlan(layers,mode='balanced'){
           l=cropped
           if(l.type==='path')policy={kind:'approx',reason:'将裁剪轮廓转换为可编辑路径'}
         }
-        else if(l.exportAs==='image'||!needsObject(l,edit)){
+        else if(canClipPicture(l)){
+          pictureClip=clip
+          const warning=rotated||l.rotate%180?'。部分阅读器处理旋转蒙版时会偏移或改变图片方向，请在目标软件复核':''
+          policy={kind:'approx',reason:'将容器裁剪合入原生图片蒙版，保留原图和取景范围'+warning}
+        }else if(l.exportAs==='image'||!needsObject(l,edit)){
           policy={kind:'raster',reason:'仅将跨裁剪边界的装饰转图'}
           mask=clip
         }else if(policy.kind!=='raster')policy={kind:'approx',reason:'对象或外延效果可能超出裁剪边界，保留对象并近似裁剪'}
@@ -164,11 +196,11 @@ function nativePlan(layers,mode='balanced'){
       if(l.type==='group'){
         const children=l.matrix?childProjection(l,l.children):l.children
         const local=l.clip&&!l.matrix?clipArea(l):null
-        const list=level(children,edit,local,policy.kind==='approx'?policy:null)
+        const list=level(children,edit,local,policy.kind==='approx'?policy:null,rotated||!!(l.rotate%180))
         return {l:{...l,matrix:undefined,clip:false},policy,list}
       }
       if(l.matrix&&!canBakePath(l))l=nativePose(l)
-      return {l,policy}
+      return {l,policy,pictureClip}
     })
   }
   return {tree:level(layers,mode),policies}
@@ -177,8 +209,9 @@ function objectPolicies(layers,mode){return nativePlan(layers,mode).policies}
 function exportLayers(layers,images,mode){
   function materialize(tree){
     const peers=tree.map(item=>item.l)
-    return tree.map(({l,policy,mask,list})=>{
+    return tree.map(({l,policy,mask,list,pictureClip})=>{
       if(policy.kind==='raster'&&(l.type!=='webview'||l.matrix))return rasterTile(l,images,peers,mask)
+      if(pictureClip)return clippedPicture(l,pictureClip,images.get(imageFor(l)))
       if(l.pathParts)return asPathTextGroup(l)
       if(canBakePath(l))return bakePath(l)
       if(list)return {...l,children:materialize(list)}
