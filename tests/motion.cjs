@@ -14,6 +14,31 @@ const input={name:'动画分组',slides:[{id:'main',type:'canvas',bg:'#000000',l
 
 withStudio(async page=>{
   page.setDefaultTimeout(5500)
+  const visibility=await page.evaluate(async()=>{
+    const square=(id,color,x,animation)=>({id,type:'rect',x,y:120,w:160,h:160,color,morph:'same',animation})
+    async function sample(exit){
+      const p={name:'切换可见性',slides:[
+        {id:'one',type:'canvas',bg:'#000000',layers:[square('out','#FF0000',60,exit?{type:'fadeOut',duration:200,trigger:'with'}:undefined)]},
+        {id:'two',type:'canvas',bg:'#000000',transition:'morph',duration:1000,
+          layers:[square('in','#0000FF',860,exit?undefined:{type:'fade',trigger:'click',duration:500})]}
+      ]}
+      const actions=[{slideId:'one',action:'end',at:1000}]
+      if(!exit)actions.push({slideId:'two',action:'next',at:500})
+      actions.push({slideId:'two',action:'end',at:1500})
+      const reel=await Yingye.createTimeline(p,{width:1280,actions})
+      try{
+        const pixel=(time,x)=>[...reel.draw(time).getContext('2d').getImageData(x,190,1,1).data].slice(0,3)
+        return [pixel(1500,540),pixel(2100,930),pixel(3090,930)]
+      }finally{reel.dispose()}
+    }
+    return [await sample(false),await sample(true)]
+  })
+  const [reveal,exited]=visibility
+  assert.ok(reveal[0][0]>120&&reveal[0][2]===0)
+  assert.ok(exited[0][0]===0&&exited[0][2]>120)
+  assert.deepEqual(reveal.slice(1),[[0,0,0],[0,0,255]])
+  assert.deepEqual(exited.slice(1),[[0,0,255],[0,0,255]])
+  ok('Morph 过程保持入场前和退出后的隐藏状态，单击后再显现')
   const result=await page.evaluate(async p=>{
     const api=Yingye,back=async blob=>api.importPptx(blob)
     const blob=await api.exportPptx(p),q=await back(blob)

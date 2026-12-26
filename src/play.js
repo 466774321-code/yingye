@@ -43,6 +43,10 @@ function scalePose(l,k){
 function morphLayer(a,l,eased,previousImages,nextImages){
   const item={...l,viewW:l.viewW||l.w,viewH:l.viewH||l.h}
   for(const key of ['x','y','w','h','rotate','opacity']) item[key]=a[key]+eased*(l[key]-a[key])
+  // blendPages already dissolves between the two painted slides. Don't
+  // borrow opacity for a hidden endpoint, which can expose an answer
+  // before its click or bring back the object that just exited.
+  if(a.opacity===0||l.opacity===0)item.opacity=l.opacity
   if(l.type==='image'&&a.resolved===l.resolved&&(l.crop||a.crop||l.fit!==a.fit||l.focusX!==a.focusX||l.focusY!==a.focusY)){
     const src=l.resolved
     const from=imageGeometry(a,previousImages.get(src)),to=imageGeometry(l,nextImages.get(src))
