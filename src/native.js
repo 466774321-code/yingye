@@ -205,7 +205,8 @@ function assetWriter(zip,extensions,files){
   function picture(l,id,a,images){
     const src=imageFor(l),img=images.get(src),rid=imageId(src,images)
     const g=img?imageGeometry(l,img):{dx:0,dy:0,dw:l.w,dh:l.h,top:0,left:0,right:0,bottom:0}
-    const box={...l,x:l.x+g.dx,y:l.y+g.dy,w:g.dw,h:g.dh}
+    const center=transformPoint(localMatrix(l),g.dx+g.dw/2,g.dy+g.dh/2)
+    const box={...l,x:center.x-g.dw/2,y:center.y-g.dh/2,w:g.dw,h:g.dh}
     const crop='<a:srcRect l="'+pct(g.left)+'" r="'+pct(g.right)+'" t="'+pct(g.top)+'" b="'+pct(g.bottom)+'"/>'
     const blip='<a:blip r:embed="'+rid+'">'+(a<1?'<a:alphaModFix amt="'+pct(a)+'"/>':'')+'</a:blip>'
     let link='',nv=''
@@ -410,7 +411,7 @@ function objectIds(layers){
 async function finishNative(blob,p,pages,office){
   const zip=await JSZip.loadAsync(blob)
   await normalizeParts(zip,p)
-  const extensions=new Map(),files=new Map()
+  const extensions=new Map(),files=new Map(),frameCache=new Map()
   const webWriter=office&&webExtensionWriter(zip,office)
   for(const [i,page] of pages.entries()){
     const folder=page.master?'slideMasters':'slides'
@@ -513,8 +514,8 @@ async function finishNative(blob,p,pages,office){
     }
     // Keep the public editor IDs separate from PowerPoint's numeric IDs and
     // user-facing names. Standard viewers can safely ignore these extensions.
-    if(!page.master){
-      const s=p.slides[i]
+    {
+      const s=page.master?{}:p.slides[i]
       const extend=(parent,kind,key,ns,prefix)=>{
         let list=child(parent,'extLst')
         if(!list){list=doc.createElementNS(ns,prefix+':extLst');parent.append(list)}
@@ -530,15 +531,22 @@ async function finishNative(blob,p,pages,office){
       if(s.id)extend(doc.documentElement,'page',s.id,mainP,'p')
       const keys=new Map(Array.from(ids,([id,number])=>[String(number),id]))
       const triggerIds=new Map((s.interactions||[]).map(a=>[a.on.sourceId,a.id]))
-      const paths=new Map(),pending=[]
-      walk(layers,l=>{if(l[pathSource])paths.set(l.id,l[pathSource])})
+      const paths=new Map(),pending=[],flows=[],textFrames=new Map(),pictures=new Map()
+      walk(layers,l=>{
+        if(l[pathSource])paths.set(l.id,l[pathSource])
+        if(l.type==='text')textFrames.set(l.id,l)
+        if(['model3d','image','media'].includes(l.type))pictures.set(l.id,l)
+      })
       for(const nv of doc.getElementsByTagNameNS(mainP,'cNvPr')){
         const key=keys.get(nv.getAttribute('id'))
         if(!key)continue
         const marker=extend(nv,'object',key,mainA,'a')
+        if(pictures.has(key))flows.push(markPictureFrame(nv.parentNode.parentNode,marker,pictures.get(key),frameCache))
+        if(textFrames.has(key))flows.push(markTextFlow(nv.parentNode.parentNode,marker,textFrames.get(key)))
         if(triggerIds.has(key))marker.setAttribute('triggerId',triggerIds.get(key))
         if(paths.has(key)&&globalThis.crypto?.subtle)pending.push([nv.parentNode.parentNode,marker,paths.get(key)])
       }
+      await Promise.all(flows)
       for(const [group,marker,source] of pending){
         const descriptor=JSON.stringify(encodePathText(source))
         if(!descriptor||descriptor.length>131072)continue
@@ -546,7 +554,7 @@ async function finishNative(blob,p,pages,office){
         marker.setAttribute('checksum',await pathShapeDigest(group,descriptor))
       }
     }
-    if(jumps.size||!page.master)xml=xmlSerializer.serializeToString(doc)
+    xml=xmlSerializer.serializeToString(doc)
     // Use a sibling reference from slides. Certain readers treat the
     // equivalent "../slides/slideN.xml" as a link to a local file.
     const links=Array.from(targets,to=>'<Relationship Id="rIdJump'+to+'" Type="'+relNS+'/slide" Target="'+(page.master?'../slides/':'')+'slide'+to+'.xml"/>').join('')
@@ -563,9 +571,8 @@ async function finishNative(blob,p,pages,office){
   return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
 }
 async function exportDeck(input,options={}){
-  const p=structuredClone(input)
+  const p=prepareProject(options.mode?{...input,mode:options.mode}:input)
   const office=options.office?officeConfig(options.office):null
-  if(options.mode) p.mode=options.mode
   await prepareFonts(p)
   ensureValid(p)
   const plan=enforceDelivery(p,office?'officeBundle':'pptx',options)
@@ -595,14 +602,11 @@ async function exportDeck(input,options={}){
     const layers=nativeUnits(exportLayers(own,images,p.mode))
     const ids=objectIds(layers)
     slide.background={color:page.bg.slice(1)}
-    const sources=new Set()
     walk(layers,l=>{
-      if(l.type==='chart') insertChart(deck,slide,l,ids.get(l.id))
-      const key=l.type==='image'?l.src:l.pictureFill
-      if(key&&!Object.hasOwn(p.assets||{},key)&&Object.hasOwn(credits,key)) sources.add(credits[key])
+      if(l.type==='chart')insertChart(deck,slide,l,ids.get(l.id))
     })
-    const notes=[s.notes,...sources].filter(Boolean)
-    if(notes.length) slide.addNotes(notes.join('\n'))
+    const notes=presentationNotes(s,page.layers,p)
+    if(notes)slide.addNotes(notes)
     pages.push({layers,ids,images})
     if(options.progress) options.progress(i+1,p.slides.length)
   }

@@ -928,6 +928,28 @@ function deliveryPanel(){
         if(d.severity!=='info')note.className='warning'
       }
       if(list.length>6)help('其余 '+(list.length-6)+' 条见 JSON 报告。',report)
+      if(['pptx','officeBundle'].includes(select.value)&&data.canExport){
+        const target=select.value
+        const audit=action(report,'检查导出与二次回读',async()=>{
+          const source=copyTree(project)
+          audit.disabled=true;audit.textContent='正在检查…'
+          try{
+            const result=await auditRoundTrip(source,null,{target})
+            if(!report.isConnected||select.value!==target)return
+            const errors=result.issues.filter(v=>v.severity==='error')
+            const total=result.cycles[0]?.summary
+            const message=result.ok?'两轮回读完成，匹配 '+total.matched+' 个对象。':'发现 '+errors.length+' 项不一致。'
+            const info=node('div',report)
+            help(message+'此检查仅在映页内运行，需另行核对桌面放映。',info)
+            for(const d of [...errors,...result.issues.filter(v=>v.severity!=='error')].slice(0,5)){
+              help((d.index!=null?'第 '+(d.index+1)+' 页 ':'')+(d.objectId?d.objectId+' · ':'')+d.message,info).className='warning'
+            }
+            action(info,'保存往返报告 JSON',()=>save(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}),source.name+'.roundtrip.json'),'full ghost')
+            audit.remove()
+          }finally{audit.disabled=false;audit.textContent='检查导出与二次回读'}
+        },'full ghost')
+        audit.id='auditRoundTrip'
+      }
       action(report,'保存交付检查 JSON',()=>{
         const plan=planExport(project,{target:select.value})
         save(new Blob([JSON.stringify(plan,null,2)],{type:'application/json'}),project.name+'.'+select.value+'.plan.json')

@@ -131,7 +131,7 @@ function readFormula(math){
 }
 async function importPptx(file){
   const zip=await JSZip.loadAsync(file)
-  const warnings=new Set(),assets={},media=new Map()
+  const warnings=new Set(),assets={},media=new Map(),frameCache=new Map()
   const getXml=async path=>zip.file(path)?xmlDoc(await zip.file(path).async('string')):null
   async function relations(path){
     const entries=await getXml(path.replace(/([^/]+)$/,'_rels/$1.rels'))
@@ -284,6 +284,7 @@ async function importPptx(file){
   }
   const slides=[],pageIds=new Map(),restoredIds=new Set()
   let master
+  const masterKeys=new Map(),masterInherited=new Set()
   const primaryMaster=paths.get(relId(desc(doc,'sldMasterId')))?.file
   const refs=childrenNamed(desc(doc,'sldIdLst'),'sldId')
   const targets=new Map(refs.map(ref=>[paths.get(relId(ref))?.file,uid()]))
@@ -307,7 +308,7 @@ async function importPptx(file){
       }
     }
     function objectKey(id){
-      if(doingMaster)return prefix+id
+      if(doingMaster)return masterKeys.get(id)??prefix+id
       if(localKeys.has(id))return localKeys.get(id)
       const key=usedKeys.has(prefix+id)?uid():prefix+id
       usedKeys.add(key);localKeys.set(id,key)
@@ -440,7 +441,7 @@ async function importPptx(file){
         }else if(tag==='grpSp'){
           const xs=child(xf,'chExt'),xy=child(xf,'chOff')
           const children=await tree(shape)
-          const curved=!doingMaster&&await restorePathText(shape,nv,b,children,assets)
+          const curved=await restorePathText(shape,nv,b,children,assets)
           if(curved){result.push(curved);continue}
           for(const item of children){item.x-=num(xy,'x')*sx;item.y-=num(xy,'y')*sy}
           result.push({...b,type:'group',children,viewW:num(xs,'cx')*sx||b.w,viewH:num(xs,'cy')*sy||b.h})
@@ -459,7 +460,7 @@ async function importPptx(file){
           const file=rels.get(stream?.getAttributeNS(relNS,'embed'))?.file
           if(file&&zip.file(file)&&/\.(mp3|wav|mp4)$/i.test(file)){
             const type=({mp4:'video/mp4',mp3:'audio/mpeg',wav:'audio/wav'})[file.split('.').at(-1).toLowerCase()]
-            result.push({...b,...mediaInfo.get(id),type:'media',src:'data:'+type+';base64,'+await zip.file(file).async('base64'),poster:assets[src]})
+            result.push(await recoverPictureFrame(shape,nv,{...b,...mediaInfo.get(id),type:'media',src:'data:'+type+';base64,'+await zip.file(file).async('base64'),poster:assets[src]},assets[src],frameCache))
           }else{
             const image={...b,type:'image',stroke:readStroke(prop,theme,sx),src,fit:'fill',mask:geo==='ellipse'?'ellipse':undefined,opacity:clamp(num(desc(blip,'alphaModFix'),'amt',1e5)/1e5)}
             if(child(prop,'custGeom')){
@@ -469,7 +470,7 @@ async function importPptx(file){
             }
             if(Object.values(crop).every(unit)&&crop.left+crop.right<1&&crop.top+crop.bottom<1) image.crop=crop
             else warn('已略过超出原图的裁剪范围')
-            result.push(image)
+            result.push(await recoverPictureFrame(shape,nv,image,assets[src],frameCache))
           }
         }else if(tag==='graphicFrame'){
           const model=desc(shape,'model3d'),tbl=desc(shape,'tbl')
@@ -487,7 +488,7 @@ async function importPptx(file){
             const offset=['dx','dy','dz'].map(k=>num(pre,k))
             const angles=child(child(model,'trans'),'rot')
             const rotation=Object.fromEntries(['x','y','z'].map(k=>[k,num(angles,'a'+k)/60000]))
-            result.push({...b,type:'model3d',model:{unit,offset,data,rotation,poster:assets[src]}})
+            result.push(await recoverPictureFrame(shape,nv,{...b,type:'model3d',model:{unit,offset,data,rotation,poster:assets[src]}},assets[src],frameCache))
           }else{
             const chart=await readChart(shape,rels)
             if(chart) result.push({...b,...chart})
@@ -519,7 +520,8 @@ async function importPptx(file){
             // Only remove insets we inserted for fallback readers. Respect subsequent Office edits.
             const ours=mark&&attr(props,'vert')==='eaVert'&&num(mark,'top',-1)===num(props,'tIns')&&num(mark,'bottom',-1)===num(props,'bIns')
             const x=num(props,'lIns')*sx,y=ours?0:num(props,'tIns')*sy
-            result.push({...b,glow,...readImportedText(text,theme,scale),...await readPictureFill(desc(text,'rPr')),x:b.x+x,y:b.y+y,w:Math.max(1,b.w-x-num(props,'rIns')*sx),h:Math.max(1,b.h-y-(ours?0:num(props,'bIns')*sy))})
+            const frame={...b,glow,...readImportedText(text,theme,scale),...await readPictureFill(desc(text,'rPr')),x:b.x+x,y:b.y+y,w:Math.max(1,b.w-x-num(props,'rIns')*sx),h:Math.max(1,b.h-y-(ours?0:num(props,'bIns')*sy))}
+            result.push(await recoverTextFlow(shape,nv,frame))
           }
         }
       }
@@ -528,6 +530,14 @@ async function importPptx(file){
     let doingMaster=false
     if(!master&&primaryMaster){
       const masterDoc=await getXml(primaryMaster)
+      const reserved=new Set()
+      for(const nv of masterDoc?.getElementsByTagNameNS(mainP,'cNvPr')||[]){
+        const mark=nv.getElementsByTagNameNS(yyNS,'object')[0]
+        const key=attr(mark,'key').replace(/^master\//,'')
+        if(!key||reserved.has(key))continue
+        masterKeys.set(attr(nv,'id'),key);reserved.add(key)
+        if(attr(mark,'inherited')==='1')masterInherited.add(key)
+      }
       const pageRels=rels
       rels=await relations(primaryMaster)
       doingMaster=true
@@ -538,14 +548,15 @@ async function importPptx(file){
     const layers=await tree(desc(page,'spTree'))
     // Preserve any changes made in another editor. Only discard exact
     // copies of the parent action marked by our writer for compatibility.
-    function compactLinks(layers,source){
+    function compactLinks(layers,source,markers=inherited){
       for(const item of layers){
-        if(source&&inherited.has(item.id)&&item.jump===source.jump&&item.href===source.href){
+        if(source&&markers.has(item.id)&&item.jump===source.jump&&item.href===source.href){
           delete item.jump;delete item.href
         }
-        if(item.children)compactLinks(item.children,item.jump||item.href?item:source)
+        if(item.children)compactLinks(item.children,item.jump||item.href?item:source,markers)
       }
     }
+    if(masterInherited.size&&slides.length===0)compactLinks(master,undefined,masterInherited)
     if(inherited.size)compactLinks(layers)
     const interactions=readObjectTriggers(page,layers,localKeys,warn)
     const notesPath=[...rels.values()].find(r=>r.kind==='notesSlide')?.file
@@ -553,7 +564,12 @@ async function importPptx(file){
     if(notesPath){
       const note=await getXml(notesPath)
       for(const sp of note.getElementsByTagNameNS('*','sp')){
-        if(attr(desc(sp,'ph'),'type')==='body') notes=Array.from(sp.getElementsByTagNameNS('*','t'),t=>t.textContent).join('\n')
+        if(attr(desc(sp,'ph'),'type')==='body'){
+          // Formatting changes split one line into several runs. Only real
+          // paragraph and line breaks should add newlines to speaker notes.
+          notes=childrenNamed(child(sp,'txBody'),'p').map(para=>Array.from(para.children,run=>
+            run.localName==='br'?'\n':child(run,'t')?.textContent||'').join('')).join('\n')
+        }
       }
     }
     const timing=desc(page,'transition')

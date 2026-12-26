@@ -492,7 +492,7 @@ function parseProject(value){
 window.Yingye=Object.freeze({
   importWeb:webPackage.importWeb,webProject:webPackage.webProject,
   readSpreadsheet,parseStatistics:statistics.parse,statisticsProject,
-  version:3,capabilities,prepareProject,planExport,verifyExport,revision:contentId,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
+  version:3,capabilities,prepareProject,planExport,verifyExport,auditRoundTrip,revision:contentId,fontReport,parseData,appendProject,poseModel,panorama,frameCrop,maskNames,framePath,wordArt,wordArtNames,waveform,warpNames,validate:inspect,warnings:warningsFor,parse:parseProject,parseSVG:importSVG,importPptx,
   preview:(p,i)=>loadProject(p,i),getProject:()=>structuredClone(project),exportPptx:exportDeck,exportPdf,viewerData,exportViewer,exportInteractive,exportOfficeBundle,
   inspectLayout,renderSlide,renderOverview,motionPlan:motionSummary,createTimeline,renderFrame,exportMovie,exportCaptions,detectOverlap,detectOverflow,checkContrast,
   compareDeck,refineExport,getEditability,textStacks,replaceStack,patchElement,applyPatches,applyRevision,previewRevision,suggestLayout,refineLayout,feedbackBundle,compareExport,createTrials,compareTrials,review:reviewProject,

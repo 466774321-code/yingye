@@ -187,11 +187,8 @@ async function verifyExport(artifact,{plan,evidence}={}){
   const fingerprint=await contentId(artifact)
   const errors=[],pages=[]
   if(!order.length||new Set(order).size!==order.length||plan&&plan.pages.length!==order.length)errors.push('幻灯片列表为空、重复或与预检数量不一致')
-  for(const [index,path] of order.entries()){
-    const page=await read(path),rels=await relationships(path),s=plan?.pages[index]
-    const slideId=attr(page.getElementsByTagNameNS(yyNS,'page')[0],'key')||null
-    const fail=reason=>errors.push('第 '+(index+1)+' 页 '+reason)
-    if(s?.slideId&&s.slideId!==slideId)fail('页面 ID 与预检不一致')
+  const masters=new Map()
+  async function inspectShapes(page,rels,fail){
     for(const dest of rels.values())if(dest&&!zip.file(dest))fail('缺少关联部件 '+dest)
     const byShape=new Map(),byKey=new Map(),objects=[]
     for(const nv of page.getElementsByTagNameNS(mainP,'cNvPr')){
@@ -217,18 +214,23 @@ async function verifyExport(artifact,{plan,evidence}={}){
         if(!valid)fail('网页控件缺少有效内容')
         else features.push('runWeb')
       }
+      let dataCheck
       const chart=shape.localName==='graphicFrame'&&desc(shape,'chart')
       if(chart){
         const file=rels.get(relId(chart))
         if(!file||!zip.file(file))fail('缺少图表部件')
         else{
-          const workbook=(await relationships(file)).get(relId(desc(await read(file),'externalData')))
+          const doc=await read(file)
+          const workbook=(await relationships(file)).get(relId(desc(doc,'externalData')))
           if(!workbook||!zip.file(workbook))fail('图表缺少内嵌工作簿')
-          else features.push('editData')
+          else try{
+            dataCheck=await verifyChartWorkbook(doc,zip.file(workbook))
+            features.push('editData')
+          }catch(e){fail((key||shapeId)+' 的图表工作簿检查失败，'+e.message)}
         }
       }
       const click=child(nv,'hlinkClick')
-      const obj={shapeId,objectId:key||null,features}
+      const obj={shapeId,objectId:key||null,features,...(dataCheck?{dataCheck}:{})}
       if(attr(click,'action')==='ppaction://hlinksldjump'){
         const dest=order.indexOf(rels.get(relId(click)))
         if(dest<0)fail('幻灯片跳转目标不存在')
@@ -241,6 +243,24 @@ async function verifyExport(artifact,{plan,evidence}={}){
       }
       if(shape.localName!=='spTree')objects.push(obj)
     }
+    return {byShape,byKey,objects}
+  }
+  async function pageMaster(page,rels,fail){
+    if(['0','false'].includes(attr(page.documentElement,'showMasterSp')))return
+    const layout=[...rels.values()].find(v=>v&&/\/slideLayouts\/[^/]+\.xml$/i.test(v))
+    if(!layout||!zip.file(layout))return
+    const master=[...(await relationships(layout)).values()].find(v=>v&&/\/slideMasters\/[^/]+\.xml$/i.test(v))
+    if(!master||!zip.file(master))return
+    if(!masters.has(master))masters.set(master,await inspectShapes(await read(master),await relationships(master),fail))
+    return masters.get(master)
+  }
+  for(const [index,path] of order.entries()){
+    const page=await read(path),rels=await relationships(path),s=plan?.pages[index]
+    const slideId=attr(page.getElementsByTagNameNS(yyNS,'page')[0],'key')||null
+    const fail=reason=>errors.push('第 '+(index+1)+' 页 '+reason)
+    if(s?.slideId&&s.slideId!==slideId)fail('页面 ID 与预检不一致')
+    const {byShape,byKey,objects}=await inspectShapes(page,rels,fail)
+    const master=s?.objects.some(o=>o.master)?await pageMaster(page,rels,fail):null
     const triggers=[],times=new Set()
     for(const t of page.getElementsByTagNameNS(mainP,'cTn')){
       const id=attr(t,'id')
@@ -260,9 +280,12 @@ async function verifyExport(artifact,{plan,evidence}={}){
     }
     for(const t of page.getElementsByTagNameNS(mainP,'spTgt'))if(!byShape.has(attr(t,'spid')))fail('动画引用不存在的形状')
     if(s){
+      const flattened=new Set()
       for(const object of s.objects){
-        if(object.master)continue
-        const real=byKey.get(object.objectId)
+        if(flattened.has(object.parentId)){flattened.add(object.objectId);continue}
+        if(object.kind==='raster'&&object.type==='group')flattened.add(object.objectId)
+        const real=byKey.get(object.objectId)||(object.master&&master?.byKey.get(object.objectId))
+        if(!real){fail((object.master?'母版':'')+'对象缺失 '+object.objectId);continue}
         for(const feature of object.features)if(!real?.features.includes(feature))fail(object.objectId+' 缺少 '+abilityNames[feature])
         if(object.jumpIndex!=null&&real?.jumpIndex!==object.jumpIndex)fail(object.objectId+' 跳转到了其他页')
       }
@@ -272,7 +295,7 @@ async function verifyExport(artifact,{plan,evidence}={}){
         if(!hit||hit.targetIds.length!==a.effects.length||!a.effects.every(e=>hit.targetIds.includes(e.targetId)))fail('动作 '+a.id+' 的触发关系丢失')
       }
     }
-    pages.push({index,slideId,objects,triggers})
+    pages.push({index,slideId,objects,triggers,...(master?{master:master.objects}:{})})
   }
   const host=hostEvidence(evidence,fingerprint,order.length)
   return {version:1,fingerprint,pages,errors,ok:!errors.length,host}

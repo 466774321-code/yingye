@@ -231,6 +231,20 @@ npm run plan -- dist/Triggers/Triggers.json --target=pptx --require-interactive 
 npm run plan -- dist/Triggers/Triggers.json --verify=dist/Triggers/Triggers.pptx --out=.build/check.json
 ~~~
 
+### 检查导出与二次回读
+
+在「检查 → 按交付格式检查」选择普通或交互 PPTX，点击「检查导出与二次回读」。第一轮核对导出的真实文件，第二轮把读回的工程再次导出、读取。某轮出现硬错误即停止。可下载独立报告。浏览器接口为 `await Yingye.auditRoundTrip(p, file, {target: 'pptx'})`，省略文件时会在内存中生成。设置 `reopen:false` 仅检查第一轮。传入交互 PPTX 应选择 `officeBundle`。
+
+~~~sh
+npm run plan -- 工程.json --roundtrip --verify=实际成稿.pptx --out=.build/roundtrip.json
+npm run check:examples
+~~~
+
+- 报告按页和对象核对母版标识、正文、讲稿、数值、双向链接、触发器、主动画和媒体。图表按系列引用检查内嵌工作簿的单列范围、缓存值、空值和零。支持映页生成的工作簿。外部表格、跨列引用和多层分类标签未纳入支持范围。
+- 仍可见的外观近似、局部图片和网页封面各自标明。报告不含正文、讲稿、网页代码与媒体载荷。检查范围内无硬错误时 `ok` 为 true。像素、放映行为与实际字体需要另行复测。
+- 对未被外部修改的文本框，映页可恢复软折行与作者换行的区别。对未改动的图片与 3D 预览，可恢复取景框和焦点。若其他软件改变对象、清除扩展或调整框尺寸，以实际文稿为准。
+- `check:examples` 以现有 PPTX 第一次导入后的对象为基准，另列初次导入提示数。无法据此推断原始设计项目、第三方软件首次导入的完整性或 PowerPoint 真机表现。
+
 ## AI 设计与修改
 
 「AI 设计」可复制网页、自由画布或自动排版提示词。将返回的 HTML 片段或工程 JSON 粘贴进窗口，选择追加或替换。编辑器在本机解析，不会自行向模型服务发送文件。选择「转为自由画布」可逐对象修改网页内容，转换会固定当次布局。保留原 HTML 以便日后重新排版。
