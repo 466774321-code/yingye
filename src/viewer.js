@@ -58,7 +58,9 @@ async function exportViewer(input=project,options={}){
   if(online)template=template.replace("base-uri 'none'","frame-src https:; base-uri 'none'")
   // A srcdoc frame also inherits the parent's CSP. Let offline widgets use
   // embedded fonts and media without granting any new network permissions.
-  if(options.interactive===true)template=template.replace("img-src data:; media-src","img-src data: blob:; font-src data: blob:; media-src data: blob:")
+  if(options.interactive===true)template=template
+    .replace("img-src data:; media-src","img-src data: blob:; font-src data: blob:; media-src data: blob:")
+    .replace("script-src 'unsafe-inline';","script-src 'unsafe-inline' blob:;")
   const replay=items.some(b=>b.pages.some(p=>p.playback))
   template=template.replace('/*__REPLAY__*/',()=>replay?replayScript():'')
   const html=template.replace('/*__WEB_RUNTIME__*/',()=>options.interactive===true?webRuntimeSource:'').replace('__DECKS__',()=>json)

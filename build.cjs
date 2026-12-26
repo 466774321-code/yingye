@@ -58,7 +58,7 @@ const html=readSource('studio.html').replace('<link rel="stylesheet" href="studi
   return '<script>\n'+source.replace(/<\/script/gi,'<\\/script')+'\n</script>'
 })
 const licenses=['pptxgenjs/LICENSE','svgpath/LICENSE','three/LICENSE','jszip/LICENSE.markdown',
-  'parse5/LICENSE','entities/LICENSE','css-tree/LICENSE','mdn-data/LICENSE','source-map-js/LICENSE','parse-srcset/LICENSE']
+  'parse5/LICENSE','acorn/LICENSE','entities/LICENSE','css-tree/LICENSE','mdn-data/LICENSE','source-map-js/LICENSE','parse-srcset/LICENSE']
   .map(path=>read('node_modules/'+path)).join('\n')
 fs.mkdirSync(path.dirname(output),{recursive:true})
 fs.writeFileSync(output,html+'\n<!-- '+licenses.replaceAll('--','—')+' -->')

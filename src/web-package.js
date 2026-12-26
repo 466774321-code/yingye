@@ -4,6 +4,7 @@ import {parse,serialize} from 'parse5'
 import parseCss from 'css-tree/parser'
 import walk from 'css-tree/walker'
 import parseSrcset from 'parse-srcset'
+import {moduleGraph} from './web-modules.js'
 
 const MiB=1024*1024,limit=24*MiB
 const media={
@@ -172,6 +173,7 @@ async function pack(files,entry){
   }
   const html=await code(entry,entry,/\.html?$/i)
   if(!html.trim())throw Error('入口网页为空：'+entry)
+  const graph=moduleGraph({entry,resolve,code,dataURI})
   const doc=parse(html),defer=[],body=doc.childNodes.find(n=>n.tagName==='html').childNodes.find(n=>n.tagName==='body')
   let title=''
   function put(node,value){
@@ -199,10 +201,23 @@ async function pack(files,entry){
     }else if(tag==='style'){
       const css=await style(text(),entry)
       if(css!==text())put(el,css.replace(/<\/style/gi,'<\\/style'))
+    }else if(tag==='link'&&get('rel').toLowerCase().split(/\s+/).includes('modulepreload')){
+      // A corresponding import determines reachability and load order.
+      el.attrs=el.attrs.filter(a=>a.name!=='href')
+      modified=true
+    }else if(tag==='script'&&get('type').trim().toLowerCase()==='importmap'){
+      throw Error('请移除自定义 importmap，并使用相对路径引用本地脚本模块。')
+    }else if(tag==='script'&&get('type').trim().toLowerCase()==='module'){
+      const source=attr('src')?await graph.external(get('src')):await graph.inline(text())
+      if(attr('src')||source!==text()){
+        el.attrs=el.attrs.filter(a=>!['src','integrity','crossorigin'].includes(a.name))
+        put(el,source.replace(/<\/script/gi,'<\\/script')+'\n')
+      }
     }else if(tag==='script'&&attr('src')){
       const ref=resolve(entry,get('src'))
       if(!ref)throw Error(entry+' 的脚本需要本地 JS 路径。')
       const js=await code(ref.path,entry,/\.[cm]?js$/i)
+      await graph.classic(js,ref.path)
       const later=attr('defer')&&!attr('async')&&get('type')!=='module'
       el.attrs=el.attrs.filter(a=>!['src','integrity','crossorigin','async','defer'].includes(a.name))
       put(el,js.replace(/<\/script/gi,'<\\/script')+'\n')
@@ -217,6 +232,8 @@ async function pack(files,entry){
         el.parentNode=body
         defer.push(el)
       }
+    }else if(tag==='script'&&(!get('type')||/^(text|application)\/(javascript|ecmascript)$/i.test(get('type')))){
+      await graph.classic(text(),entry)
     }
     for(const a of el.attrs){
       let value=a.value
@@ -237,9 +254,16 @@ async function pack(files,entry){
     }
   }
   body.childNodes.push(...defer)
+  const bootstrap=graph.code()
+  if(bootstrap){
+    const head=doc.childNodes.find(n=>n.tagName==='html').childNodes.find(n=>n.tagName==='head')
+    const script={nodeName:'script',tagName:'script',namespaceURI:head.namespaceURI,attrs:[],parentNode:head}
+    put(script,bootstrap)
+    head.childNodes.unshift(script)
+  }
   const output=modified?serialize(doc):html
   const bytes=sizeOf(output)
   if(bytes>limit)throw tooLarge()
   return {html:output,name:title||entry.split('/').pop().replace(/\.html?$/i,''),entry,
-    resources:Array.from(cache.keys()).filter(path=>path!==entry),bytes}
+    resources:Array.from(cache.keys()).filter(path=>path!==entry),bytes,...graph.info()}
 }

@@ -20,7 +20,7 @@ function capabilities(target='pptx'){
     modes:[...modes],native,web,dependencies:target==='officeBundle'?['PowerPoint','contentAddIn','HTTPS player','Office.js']:[],
     objectClicks:native?'experimental':target==='interactiveHtml'?'once':'static',host:'HOST_NOT_RUN',
     mainSequence:native||['video','interactiveHtml'].includes(target)?Object.keys(motionLabels):[],
-    interactions:structuredClone(interactionSchema),limits:{webPackageBytes:24*1024*1024}}
+    interactions:structuredClone(interactionSchema),limits:{webPackageBytes:24*1024*1024,localModules:256,moduleDepth:64}}
 }
 // A prepared copy supplies persistent keys to generators which started with
 // anonymous layers. Store the returned project to keep the keys on later edits.

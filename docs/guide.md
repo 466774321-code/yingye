@@ -262,7 +262,8 @@ AI 应从 `inspect.json` 原样复制 `baseRevision` 和页面、对象的标识
 
 - 选择构建完成的静态网页目录。入口、样式表和脚本使用 UTF-8，文件名区分大小写。支持本地 CSS 的 @import 和 url()、图片的 srcset、独立 JS、SVG 图片、字体和常用音视频。相对路径从引用它的文件开始解析。以 / 开头的路径从网页包根目录解析。
 - 仅打包明确引用的文件。导入时不会运行网页或下载外部依赖。缺文件时会提示引用位置，保留编辑框内的原代码。请检查资源清单，勿将私有信息打包进文稿。单个 ZIP 最大 64 MiB，单个网页的资源读取和打包各限 24 MiB，重复内嵌也计入预算。
-- 请先用项目本身的构建工具合并模块依赖。动态拼接的文件名、依赖网络的 fetch、嵌套网页、服务端程序、跨页导航和带外部依赖的模块不会自动转换。普通外链脚本转为内联代码，带 defer 的经典脚本移到文档末尾，异步加载时序可能有变化。预览通过后再导出。
+- 原生 ES 模块支持 `<script type="module" src="js/main.js">` 或内联入口。使用带扩展名的相对路径，例如 `import { draw } from "./plot.mjs"`。静态 import、再导出及 `new URL("../image.svg", import.meta.url)` 会一同打包。共享模块在每个网页实例里初始化一次。运行时需要支持导入映射的浏览器或 WebView。
+- 入口最多引用 256 个模块，依赖链最多 64 层。动态 import、循环、包名、自定义 importmap、外部脚本模块及带查询参数的模块路径会报错。需要这些能力时可先用项目自己的构建工具生成静态目录。动态拼接的文件名、依赖网络的 fetch、嵌套网页、服务端程序和跨页导航不会自动转换。普通外链脚本转为内联代码，带 defer 的经典脚本移到文档末尾，异步加载时序可能有变化。预览通过后再导出。
 - 导出交互 HTML 或交互 PPTX 后，无需保留原网页文件夹。Windows 仍用同一份两文件启动包。普通 PPTX 只带封面。命令行导入不会自动运行脚本截图，需要自选封面时请在编辑器里操作。
 
 ### 使用互联网网址
@@ -337,7 +338,7 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | exportPptx(p, {office:{}}) | 返回交互 PPTX。未传 office 时，网页区域只保留封面 |
 | exportOfficeBundle(p, options) | 本机默认返回两文件 ZIP。full 设为 true 时保留开发文件。组织部署可传 baseUrl、storeType（EXCatalog 或 FileSystem）和共享路径 store |
 | exportInteractive(p) | 异步返回自带交互网页的单文件 HTML |
-| importWeb(input, {entry}) | 异步打包单个 HTML File、ZIP File / Blob、文件夹 FileList 或 File 数组，返回 html、name、entry、resources 和 bytes。第二个参数可省略 |
+| importWeb(input, {entry}) | 异步打包单个 HTML File、ZIP File / Blob、文件夹 FileList 或 File 数组，返回 html、name、entry、resources、bytes、模块文件列表 modules 和依赖关系 links。第二个参数可省略 |
 | webProject(input, {entry}) | 输入同上，异步生成全页交互的单页工程。默认单击空白不换页 |
 | appendProject(base, extra)、toCanvas(p, index) | 合并工程，或把指定页解析为自由画布 |
 | wordArt、wordArtNames、warpNames | 预设样式及名称表，wordArt('neon', 96) 返回普通文字属性 |

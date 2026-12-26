@@ -171,8 +171,8 @@ function editWebview(target,initial){
       inputs.css.value=inputs.javascript.value=''
       $('webName').value=result.name
       const volume=result.bytes<1048576?Math.ceil(result.bytes/1024)+' KiB':(result.bytes/1048576).toFixed(1)+' MiB'
-      size.textContent='已内嵌 '+result.resources.length+' 个资源 · '+volume
-      size.title=result.resources.join('\n')
+      size.textContent='已内嵌 '+result.resources.length+' 个资源'+(result.modules.length?'，含 '+result.modules.length+' 个脚本模块':'')+' · '+volume
+      size.title=[...result.resources,...result.links.map(e=>e.from+' → '+e.to)].join('\n')
       tab('html');poster=null;showCover()
       note('网页已打包，尚未执行。请核对来源后运行预览并截取封面。')
     }catch(e){

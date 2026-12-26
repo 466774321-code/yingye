@@ -1,7 +1,7 @@
 // Shared by the studio, a standalone handout and the Office content add-in.
 // Never put project markup into the host document, even for a thumbnail.
 const webRuntime=(()=>{
-  const policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'"
+  const policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'"
   // The add-in, editor and standalone viewer accept the same two mutually
   // exclusive sources. Never treat a string of HTML as a navigation target.
   function readSource(item){
