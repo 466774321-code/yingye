@@ -19,12 +19,19 @@ function drawPose(viewer,rotation){
   viewer.draw(k*rotation.y,k*rotation.x,k*rotation.z)
   return viewer.canvas
 }
-async function poseModel(model,rotation){
+async function modelPosterSize(model){
+  if(!validPhoto(model.poster))return 900
+  const img=await getImage(sourceOf(model.poster)).promise
+  const n=img?.naturalWidth
+  return n>=256&&n<=4096&&n===img.naturalHeight?n:900
+}
+async function poseModel(model,rotation,{posterSize}={}){
   const angles=modelAngles(rotation)
+  if(posterSize===undefined)posterSize=await modelPosterSize(model)
   const viewer=await modelViewer(model)
   try{
     drawPose(viewer,angles)
-    return {...model,...viewer.result(),rotation:angles}
+    return {...model,...viewer.result(posterSize),rotation:angles}
   }finally{viewer.dispose()}
 }
 async function openTurns(before,after,cache){

@@ -53,7 +53,8 @@ export async function openModel(buffer){
   model.position.sub(center)
   group.scale.setScalar(unit)
   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true})
-  renderer.setSize(900,900,false)
+  const previewSize=900
+  renderer.setSize(previewSize,previewSize,false)
   let last
   function draw(yaw=0,pitch=0,roll=0){
     if(last&&last[0]===yaw&&last[1]===pitch&&last[2]===roll)return
@@ -61,8 +62,27 @@ export async function openModel(buffer){
     group.rotation.set(pitch,yaw,roll,'YXZ')
     renderer.render(world,camera)
   }
-  function result(){
-    return {poster:renderer.domElement.toDataURL(),unit,offset:center.toArray().map(n=>Math.round(-n*unit*36000000))}
+  function result(size=previewSize){
+    if(!Number.isInteger(size)||size<256||size>4096)throw Error('3D 预览边长须为 256 到 4096 的整数')
+    // Use the requested resolution only for the saved poster. Dragging and
+    // Morph transitions continue to use the interactive render target.
+    const gl=renderer.getContext()
+    try{
+      if(size!==previewSize){
+        renderer.setSize(size,size,false)
+        renderer.render(world,camera)
+      }
+      if(gl.isContextLost()||gl.drawingBufferWidth!==size||gl.drawingBufferHeight!==size)
+        throw Error('设备无法生成当前尺寸的 3D 预览，请减小边长')
+      const poster=renderer.domElement.toDataURL()
+      if(!poster.startsWith('data:image/png;base64,'))throw Error('生成 3D 预览失败，请减小边长')
+      return {poster,unit,offset:center.toArray().map(n=>Math.round(-n*unit*36000000))}
+    }finally{
+      if(size!==previewSize){
+        renderer.setSize(previewSize,previewSize,false)
+        renderer.render(world,camera)
+      }
+    }
   }
   function dispose(){
     scene.traverse(obj=>{

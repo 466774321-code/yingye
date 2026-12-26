@@ -514,11 +514,24 @@ async function poseChecks(page){
     window.rotating=p
     const back=await api.importPptx(await api.exportPptx(p))
     const model=back.project.slides[1].layers[0].model
+    const large=await api.poseModel(model,model.rotation,{posterSize:1536})
+    const restored=await api.importPptx(await api.exportPptx({name:'大图',slides:[{type:'canvas',layers:[
+      {type:'model3d',x:0,y:0,w:720,h:720,model:large}
+    ]}]}))
+    const next=await api.poseModel(restored.project.slides[0].layers[0].model,{y:60})
+    const widths=await Promise.all([model,large,next].map(async m=>(await getImage(m.poster).promise).naturalWidth))
+    const invalid=[]
+    for(const posterSize of [255,4097,500.1]){
+      try{await api.poseModel(model,model.rotation,{posterSize})}
+      catch(e){invalid.push(e.message)}
+    }
     api.preview(p)
-    return {bytes:model.data===data,rotation:model.rotation,delta:delta/m.length,fade:fade/m.length}
+    return {bytes:model.data===data&&next.data===data,rotation:model.rotation,delta:delta/m.length,fade:fade/m.length,widths,invalid}
   },calibrationModel())
   ok(stats.delta<1&&stats.fade>1,'3D 转场中间帧与独立渲染的中间姿态一致，排除图片交叉淡化')
   ok(stats.bytes&&stats.rotation.y===-120&&stats.rotation.z===6&&stats.rotation.x===12,'GLB 字节不变，三轴原生角度往返一致')
+  assert.deepEqual(stats.widths,[900,1536,1536])
+  ok(stats.invalid.length===3&&stats.invalid.every(t=>t.includes('预览边长')),'自定模型封面分辨率，导回后转面沿用分辨率并拒绝无效边长')
   await exportPptx(page,file('poses.pptx'),'rotating')
   const zip=await JSZip.loadAsync(fs.readFileSync(file('poses.pptx')))
   ok(Object.keys(zip.files).filter(p=>p.endsWith('.glb')).length===1,'多页不同角度复用一份三维模型')
@@ -526,11 +539,14 @@ async function poseChecks(page){
   await page.mouse.click(bounds.x+bounds.width/2,bounds.y+bounds.height/2)
   await page.getByRole('button',{name:'调整 3D 姿态'}).click()
   await page.locator('#pose-y').fill('-15')
+  assert.equal(await page.inputValue('#poseSize'),'900')
+  await page.fill('#poseSize','1280')
   await page.locator('#applyPose').click()
   await page.getByText('复制本页并旋转 90°',{exact:true}).click()
   await page.waitForSelector('#thumbs > :nth-child(3)')
   const pose=await page.evaluate(()=>Yingye.getProject().slides[1].layers[0].model.rotation)
   ok(pose.y===75,'精确输入姿态，创建转动 90 度的下一页')
+  assert.equal(await page.evaluate(()=>modelPosterSize(Yingye.getProject().slides[1].layers[0].model)),1280)
   await page.click('#present');await page.waitForSelector('#presentation[open]')
   const r=await page.locator('#screen').boundingBox()
   await page.mouse.move(r.x+r.width*.5,r.y+r.height*.5)

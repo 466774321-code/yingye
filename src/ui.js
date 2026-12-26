@@ -181,6 +181,7 @@ function selectControl(parent,title,target,key,values,initial,rebuild=false){
 }
 async function adjustPose(t){
   const source=modelInfo(t)
+  $('poseSize').value=await modelPosterSize(source)
   const v=await modelViewer(source)
   const modal=$('pose'),el=v.canvas,inputs={}
   $('orbit').replaceChildren(el)
@@ -211,12 +212,12 @@ async function adjustPose(t){
   el.onlostpointercapture=()=>start=null
   $('resetPose').onclick=()=>{rotation=modelAngles();update()}
   $('closePose').onclick=()=>modal.close()
-  $('applyPose').onclick=()=>{
-    if(!Object.values(inputs).every(i=>i.reportValidity()))return
-    const model={...v.result(),data:source.data,rotation}
+  $('applyPose').onclick=safely(()=>{
+    if(![...Object.values(inputs),$('poseSize')].every(i=>i.reportValidity()))return
+    const model={...v.result($('poseSize').valueAsNumber),data:source.data,rotation}
     mutate(()=>{t.model=model})
     modal.close()
-  }
+  })
   modal.onclose=()=>{
     v.dispose();el.remove()
     for(const input of Object.values(inputs))input.oninput=null

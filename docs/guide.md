@@ -105,6 +105,17 @@ npm run film -- 工程.json 成片.mp4 1280 25 --actions=动作.json --cues=字�
 
 按住 Shift 选择同级对象，在「设计」面板按外框的边或中心对齐。旋转对象按转动后的外框计算。三个及以上对象可选「横向等距」或「纵向等距」，使各对象之间的空隙相等。首尾保持原位。若同时选中锁定对象，对齐以它们为基准，等距操作在锁定对象两侧分别计算。任一区间空间不足时整次保留原位置。可按 Ctrl Z 撤销。
 
+### 三维模型的预览分辨率
+
+选中三维模型，打开「调整 3D 姿态」，填写「预览边长 px」。拖动时仍使用 900 像素的交互画面。应用姿态时，映页按指定边长重新渲染方形 PNG，供静态画布、导出图片和无法显示三维模型的阅读器使用。模型几何和材质保持原样。
+
+边长可取 256 至 4096 的整数。新模型默认为 900。近景可试 2048，高分辨率会增加显存使用和文件大小。复制转面和回读未改动的 PPTX 后，映页沿用已有方形预览的有效边长。浏览器接口可这样使用。
+
+~~~js
+const layer = slide.layers.find(l => l.type === 'model3d')
+layer.model = await Yingye.poseModel(layer.model, {x: 40, y: 25, z: 38}, {posterSize: 2048})
+~~~
+
 ### 组合自动排版
 
 把标题、说明、分隔线选中后组合，在「设计 → 组合排版」选择纵向排列。改长标题或刷新绑定数据后，说明和分隔线会保持设定间距。也可以横向排一组卡片。直接子项按图层从底到顶的顺序排列，隐藏项不占位。选中子项后用排列方向的方向键调整顺序。切回「自由定位」会固定当前结果，之后可单独移动。
@@ -685,7 +696,7 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | appendProject(base, extra)、toCanvas(p, index) | 合并工程，或把指定页解析为自由画布 |
 | wordArt、wordArtNames、warpNames | 预设样式及名称表，wordArt('neon', 96) 返回普通文字属性 |
 | textStacks(p, index)、replaceStack(p, index, id, text) | 检测整组叠字，或生成局部修改过的新工程 |
-| frameCrop、panorama、poseModel、waveform | 计算取景、生成系列页、重绘三维姿态、从音频提取矢量波形 |
+| frameCrop、panorama、poseModel、waveform | 计算取景、生成系列页、[重绘三维姿态与高清预览](#三维模型的预览分辨率)、从音频提取矢量波形 |
 | parseData(text, {chart:true}) | 解析图表数据。省略第二个参数可解析表格 |
 | parseData(text, {chart:true, gaps:true}) | 空白和缺数标记转为 null，适用于柱状、横向条形和折线图。默认严格校验 |
 | readSpreadsheet(file, {sheet}) | 异步读取本地文件，返回 text、sheets 和当前 sheet。XLSX 或 HTML 默认选择首表，sheet 可用名称或从 1 开始的序号，同名优先 |
