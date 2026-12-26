@@ -93,6 +93,41 @@ npm run film -- 工程.json 成片.mp4 1280 25 --actions=动作.json --cues=字�
 
 从「文件 → 追加 JSON、HTML 或 PPTX」插入另一份工程。追加时会重映射冲突页 ID、内部链接和同名素材，按原工程解析样式、组件与母版。遇到内容不同的同名字体文件会提示先统一字体。建议保存原始工程，方便回到独立母版和组件定义。
 
+### 交互分页与重置
+
+需要在方案 A 和 B 之间反复切换时，可以把各个状态展开为独立页面。先保存工程 JSON，创建两组内容、两个按钮和一个重置按钮。选「动效 → 交互分页 · 互斥与重置」，指定按钮和内容，再选择进入时是否先显示第一项。多对象内容可预先组合。点击「预览分页」，检查缩略图、入口、返回路径、备注和总页数。勾选确认后才会修改工程，可一次撤销。
+
+下例假设当前自由画布已经有 `btn-a`、`btn-b`、`reset`、`a` 和 `b` 五个独立对象。可以把 `spec` 的 JSON 填入分页窗口，或用浏览器接口先计算再应用。
+
+~~~js
+const p = Yingye.getProject()
+const spec = {
+  slideId: 'switch', initial: 'home',
+  states: [
+    {id:'home', label:'选择', show:[]},
+    {id:'A', label:'第一项', show:['a'], overrides:{'btn-a':{color:'#1246A0'}}},
+    {id:'B', label:'第二项', show:['b']}
+  ],
+  transitions: [
+    {sourceId:'btn-a', to:'A'}, {sourceId:'btn-b', to:'B'}, {sourceId:'reset', to:'home'}
+  ]
+}
+const plan = await Yingye.planStates(p, spec)
+console.table(plan.states)
+console.log(plan.messages, plan.totalPages)
+~~~
+
+确认实际总页数后再运行下面的调用。`4` 仅适用于原稿共两页、当前页展开为三页的情况。改变原稿或方案需重新预览。
+
+~~~js
+const expanded = await Yingye.expandStates(p, spec, {planId:plan.planId, confirmPages:4})
+Yingye.preview(expanded)
+~~~
+
+- 每次展开 2 至 8 个可达状态。凡是列入任一 `show` 的对象只在选中它的状态出现。其他对象在各页保留。`overrides` 可逐项调整颜色、位置等展示属性。`transitions[].from` 可限制规则的起始状态，省略时适用全部状态。重复选择当前状态不会添加自跳转。
+- 入口继承源页 ID。其他页顺序插入，讲稿逐页复制，原来指向入口的链接继续有效。绑定和交付要求跟随保留相应对象的页面。按钮不能同时充当链接、媒体或点击触发器。连接线端点和交互动效引用也必须存在。
+- 生成的是普通 PPTX 页面与幻灯片跳转。关闭自动推进和单击空白换页，按键或播放器的「下一页」仍可按物理页序访问。若有单击主动画，点击空白仍可能推进动画。可用 `transition` 和毫秒单位的 `duration` 设置各状态的入页转场。离线 HTML 可点击，视频按实际页序播放。桌面 PowerPoint 的放映行为需在目标环境复核。
+
 ### 单击对象显现
 
 在「文件 → 单击对象显现」打开两页内置示例。按 F5 放映。先点第一页的圆点，右边显示文字。到第二页，分别点绿、紫两个圆点，再按一次方向右键，检查主动画是否仍独立。编辑视图会显示所有对象。

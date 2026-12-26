@@ -129,6 +129,19 @@
   <div id="patchErr" role="alert"></div>
   <div class="row dialogFoot"><span class="grow"></span><button id="patchCancel" class="ghost">取消</button><button id="patchAccept" class="primary">应用全部修改</button></div>
 </dialog>
+<dialog id="stateDesk" aria-labelledby="stateHeading">
+  <div class="dialogTitle"><h2 id="stateHeading">交互分页</h2><button id="stateClose" aria-label="关闭交互分页" data-icon="close"></button></div>
+  <p>用可编辑的页面和普通跳转实现互斥显示。每个状态占一页，空白处设为不换页，原有链接仍可用。</p>
+  <div class="row"><label>定义方式<select id="stateMode"><option value="form">按钮与内容</option><option value="code">状态 JSON</option></select></label><button id="statePreview" class="ghost">预览分页</button></div>
+  <section id="stateSimple">
+    <div id="statePairs"></div>
+    <div class="row"><button id="stateMore" class="ghost">增加选项</button><label>重置按钮<select id="stateReset"></select></label><label>进入时<select id="stateInitial"><option value="empty">暂不显示内容</option><option value="first">显示第一项</option></select></label></div>
+  </section>
+  <textarea id="stateCode" spellcheck="false" aria-label="状态 JSON" hidden></textarea>
+  <p id="stateNotice" role="status"></p>
+  <div id="stateGallery"></div>
+  <div class="row stateDecision"><label><input id="stateApprove" type="checkbox" disabled><span id="stateCount">核对状态与页数后确认</span></label><button id="stateCancel" class="ghost">取消</button><button id="stateApply" class="accent" disabled>展开为独立页面</button></div>
+</dialog>
 <dialog id="dataDesk" aria-labelledby="bindingHeading">
   <div class="dialogTitle"><h2 id="bindingHeading">数据绑定与刷新</h2><button id="dataClose" aria-label="关闭数据绑定" data-icon="close"></button></div>
   <div class="statsPanes">
@@ -313,6 +326,7 @@
 <script src="examples.js"></script>
 <script src="design.js"></script>
 <script src="bindings.js"></script>
+<script src="states.js"></script>
 <script src="studio.js"></script>
 <script src="reflow.js"></script>
 <script src="import.js"></script>
@@ -336,6 +350,7 @@
 <script src="editor.js"></script>
 <script src="statistics-editor.js"></script>
 <script src="web-editor.js"></script>
+<script src="state-editor.js"></script>
 <script src="binding-editor.js"></script>
 <script src="design-editor.js"></script>
 <script src="controls.js"></script>

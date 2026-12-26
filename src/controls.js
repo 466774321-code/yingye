@@ -760,6 +760,7 @@ function motionPanel(s){
   action(ed,'应用到全部页面',()=>mutate(()=>project.slides.forEach(item=>{item.transition=s.transition;item.duration=s.duration;item.advance=s.advance;item.direction=s.direction;item.advanceOnClick=s.advanceOnClick})),'full ghost')
   node('hr',ed)
   interactionPanel(s)
+  if(s.type==='canvas')action(ed,'交互分页 · 互斥与重置',openStateDesk,'full ghost').id='stateOpen'
   const t=selectedRefs()[0]?.l
   heading('对象动效')
   if(t){
