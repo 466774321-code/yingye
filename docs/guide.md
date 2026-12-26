@@ -34,7 +34,45 @@ macOS 编辑快捷键可用 Command 代替 Ctrl。输入框内按键优先用于
 
 「查看动效时间轴」可跳页、拖动到指定时间、调整手动页面的停留秒数。单击动画按次序播放。音视频选「按放映设置」时只自动播放设置为自动的媒体，选「全部自动播放」时手动媒体也参与，选「仅显示封面」时不播放媒体。这三个选项只决定视频预览和导出。放映中手动媒体可以用鼠标或 M 键控制。选中音频可用「从声音生成波形」得到可改颜色的原生矢量路径。
 
-「文件 → 导出动效预览 WebM」采用实时录制，录制期间保持标签页在前台。需要逐帧输出、MP4 章节或更稳定的音画同步时使用后文的命令行。视频按页序播放，互动支线会依次出现。
+「文件 → 导出动效预览 WebM」采用实时录制，录制期间保持标签页在前台。需要逐帧输出、MP4 章节或更稳定的音画同步时使用后文的命令行。视频按页序播放。未录制的对象点击默认保留初始状态。网页使用封面。
+
+### 录制点击与字幕
+
+1. 打开「文件 → 单击对象显现」，再选「文件 → 导出动效预览 WebM → 录制点击」。点左侧圆点，按 → 切页，依次点击两侧圆点，再按 → 运行独立的主动画。最后按 → 结束本页。按 Esc 可提前停止，剩余部分按默认设置播放。
+2. 展开「校订动作、字幕与旁白」。可修改本页动作时间、停留终点、字幕起止与文字，点击「应用本页修改」。字幕默认从讲稿分段估算。下载前检查备注中是否有不宜公开的内容。关闭「未校订页使用讲稿」可仅导出手工校订的字幕。
+3. 可添加本机 WAV 或 MP3 整稿旁白，调节延迟和音量。旁白较长时延长片尾定格，延迟从整稿 0 毫秒算起。预览字幕只叠加在编辑器中。WebM 与 SRT、VTT 分开下载。
+4. 「保存到工程」可以整体撤销，随后另存工程 JSON 即可保留录制。也可以单独下载录制 JSON，它包含已选择的旁白。放映记录只采集对象 ID、主动画下一步和顺序换页的时间。录制中不跟随跳转，不记录网页操作、模型拖动、手动音视频点击或屏幕内容。
+
+脚本可传入 `createTimeline` 选项或工程的 `playback` 字段。每个事件相对于对应页的转场结束时刻，同页按时间排序。没有显式 `end` 时，主动画的剩余单击按 `clickDelay` 自动安排。指定 `end` 会切断本页尚未结束的动画与媒体。未录制的对象可选 `missing: 'initial'` 或 `'final'`。网页始终只使用封面，`reel.warnings` 列出这些替代。自定义字幕须在本页范围内且互不重叠，按页替代讲稿。下例使用内置点击案例的对象 ID。
+
+~~~js
+const playback = {
+  actions: [
+    {slideId: 'reveal', at: 700, sourceId: 'button'},
+    {slideId: 'reveal', at: 2600, action: 'end'},
+    {slideId: 'independent', at: 600, sourceId: 'right'},
+    {slideId: 'independent', at: 1400, sourceId: 'left'},
+    {slideId: 'independent', at: 2500, action: 'next'}
+  ],
+  captions: [{slideId: 'reveal', start: 700, end: 2400, text: '单击圆点，文字出现。'}],
+  useNotes: false
+}
+const reel = await Yingye.createTimeline(Yingye.getProject(), playback)
+try {
+  console.table(reel.chapters)
+  console.log(reel.captions('vtt'))
+  const frame = await reel.frame(730)
+} finally {
+  reel.dispose()
+}
+~~~
+
+~~~sh
+npm run film -- 工程.json 成片.mp4 1920 30 --take=录制.json --captions=both --report
+npm run film -- 工程.json 成片.mp4 1280 25 --actions=动作.json --cues=字幕.json --no-notes --captions=srt --narration=旁白.wav --narration-offset=250 --narration-volume=0.8
+~~~
+
+`--actions` 和 `--cues` 分别接收上面两个数组的 JSON 文件。`--captions` 可选 srt、vtt 或 both，额外写入可开关的 MP4 字幕轨。未指定时不导出字幕。`--report` 生成同名 `.film.json`，含帧数、时间点、音轨采样数和降级提示。输出在临时目录生成，编码与总帧数校验通过后才一起替换。
 
 ### 艺术字与同组文字
 
@@ -364,6 +402,7 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | statisticsProject(text, options) | 生成可直接预览和导出的工程。除解析选项外，可指定 title、source、chartType（auto、line、bar、horizontal）、output（both、chart、table） |
 | fontReport(p) | 列出字体、页码、本机探测情况、回退候选和嵌入选择 |
 | motionPlan、createTimeline、renderFrame | 动画顺序、可定位时间轴和指定时刻的静帧 |
+| exportCaptions | 根据讲稿或校订时间生成 SRT、VTT 字符串，参数为工程、格式和时间轴选项 |
 | exportMovie、exportPdf、exportViewer | WebM、PDF 和单文件静态阅览版，均异步返回 Blob |
 | viewerData(p, options) | 逐页 JPEG、检索文本及跳转多边形，显式设置 notes 为 true 才带讲稿 |
 | createTrials(p, index, actual, {limit:3}) | 由实测截图生成静态对照工程和候选说明，limit 可取 1 至 12 |

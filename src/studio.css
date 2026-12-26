@@ -236,3 +236,22 @@ body:has(>#presentation[open])>:is(header,main){visibility:hidden}
 .motionStep button:first-child{display:block;flex:1;min-width:0;overflow:hidden;text-align:left;text-overflow:ellipsis;white-space:nowrap}
 .motionStep button small{display:block;font-weight:400;font-size:11px;margin-top:3px;overflow:hidden;text-overflow:ellipsis}
 .motionStep button:not(:first-child){padding:6px}
+
+/* The timeline keeps export and recording within reach on small screens. */
+#movieDialog:has(#takeEditor[open]) #movieFrame canvas{max-height:34dvh}
+.moviePreview{position:relative}
+#movieCaption{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);padding:4px 10px;max-width:94%;width:max-content;max-height:75%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;background:#11131fcf;color:white;border-radius:4px;font-size:clamp(13px,1.4vw,19px)}
+#takeEditor{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#takeEditor p,#takeEditor span{color:var(--mute);font-size:12px}
+#takeEditor summary{cursor:pointer;font-weight:600}
+#takeEditor .row{margin-top:8px}
+.takeButtons{flex-wrap:wrap}
+.takeButtons label{display:inline-flex;align-items:center;gap:5px;font-size:12px}
+.takeButtons :is(select,input[type=number]){width:auto;padding:5px}
+#voiceGain,#voiceDelay{width:85px}
+#takeBadge{position:absolute;top:12px;left:14px;padding:6px 12px;color:white;background:#9a2132e6;border-radius:8px;pointer-events:none}
+#cueRows>.row,#takeRows>.row{display:grid;grid-template-columns:90px 90px 1fr auto}
+#takeRows>.row{grid-template-columns:90px 1fr auto}
+#cueRows textarea{min-height:42px;max-height:120px;padding-block:5px}
+#movieDialog #takeResult[data-error]{color:#b02f50}
+#recordStatus{white-space:normal}

@@ -111,7 +111,8 @@ function animateShow(prev,resume=false){
   const total=Math.max(0,...(step===0?state.media.map(t=>t.end):[]),...state.ordered.filter(a=>a.step===step).map(a=>a.end))
   const start=performance.now()
   if(!resume)state.stepStart=start+dur
-  const finish=Math.max(state.stepStart+total,...Array.from(state.clicked,([key,at])=>at+state.triggers.sources.get(key).end))
+  state.beganAt??=start+dur
+  const finish=Math.max(state.stepStart+total,...state.media.map(t=>state.beganAt+t.end),...Array.from(state.clicked,([key,at])=>at+state.triggers.sources.get(key).end))
   function tick(now){
     // rAF is stamped at the beginning of a rendering interval, sometimes
     // earlier than performance.now() when presentation began in that interval.
@@ -123,16 +124,16 @@ function animateShow(prev,resume=false){
     state.transitioning=elapsed<dur
     if(state.web&&!state.transitioning)state.web.update(webItems({layers}))
     if(state.hasMedia){
-      if(!state.transitioning&&state.step===0){
+      if(!state.transitioning){
         for(const clip of state.media){
-          if(!clip.started&&elapsed-dur>=clip.delay){
+          if(!clip.started&&now-state.beganAt>=clip.delay){
             clip.started=true
             togglePlayback(clip.layer,true)
           }
         }
       }
       const visible=visibleMedia(state)
-      $('showMedia').hidden=!visible.length
+      $('showMedia').hidden=!!taking||!visible.length
       for(const [id,player] of images.players){
         if(!player.paused&&!visible.some(n=>n.layer.id===id)) player.pause()
       }
@@ -254,7 +255,7 @@ async function present(index=0,back=false){
     await prepareFonts(project)
     const page=pageAt(project,index)
     if(page.issues.length) throw Error(page.issues[0])
-    const [images,media]=await Promise.all([readyImages(page.layers),automaticMedia(page)])
+    const [images,media]=await readyScene(page,taking?movieOptions().mediaMode:undefined)
     if(gen!==showGeneration){media.forEach(t=>releasePlayer(t.el));return}
     const prev=showState
     if(prev&&!back){
@@ -272,7 +273,7 @@ async function present(index=0,back=false){
     const hasMedia=nodes.some(n=>n.layer.type==='media')
     const hasReferences=nodes.some(n=>n.layer.href)
     const choices=$('showLinks')
-    choices.hidden=!links.size
+    choices.hidden=!!taking||!links.size
     choices.replaceChildren(new Option('跳转…',''))
     for(const [i,other] of project.slides.entries())if(links.has(other.id)){
       choices.add(new Option((i+1)+' · '+(other.title||'幻灯片'),other.id))
@@ -282,7 +283,7 @@ async function present(index=0,back=false){
     $('resetView').hidden=true
     screenCanvas.style.touchAction=hasModel?'none':'auto'
     showState={images,media,page,index,...seq,triggers:interactionCues(page.interactions),clicked:new Map(),step:back?seq.steps:0,hasMedia,hasModel,hasReferences,links,modelCache,turns,direction:directionOf(project.slides[index])}
-    if(nodes.some(n=>n.layer.type==='webview')){
+    if(!taking&&nodes.some(n=>n.layer.type==='webview')){
       showState.web=webRuntime.mount($('showWeb'),W,H,{onStart:()=>{
         clearTimeout(advanceTimer)
         showState.holdForWeb=true
@@ -300,11 +301,20 @@ async function present(index=0,back=false){
       viewer.focus()
     }
     animateShow(back?null:prev)
-  }catch(e){notify(e)}
+    if(taking)takeNote()
+  }catch(e){
+    if(taking){taking.error=e.message;if(viewer.open)viewer.close();else finishTake()}
+    else notify(e)
+  }
 }
 function playback(delta){
   const s=showState
-  if(!s) return
+  if(!s)return
+  if(taking){
+    if(delta<=0||s.transitioning||s.cut)return
+    if(s.step<s.steps)saveTakeEvent(s,'next')
+    else{s.cut=true;saveTakeEvent(s,'end')}
+  }
   if(s.step+delta>=0&&s.step+delta<=s.steps){
     s.step+=delta
     animateShow(null)
@@ -316,6 +326,7 @@ viewer.onclose=()=>{
   stopPlayback()
   showState=null
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{})
+  if(taking)finishTake()
 }
 viewer.onpointermove=()=>{
   viewer.classList.add('awake');clearTimeout(hideTimer)
@@ -325,7 +336,7 @@ $('showLinks').onchange=e=>{if(e.target.value)followSlide(e.target.value);viewer
 viewer.onkeydown=e=>{
   if(e.target.tagName==='SELECT')return
   if(e.key.toLowerCase()==='r'&&showState?.hasModel){e.preventDefault();resetShowModel();return}
-  if(e.key.toLowerCase()==='m'){e.preventDefault();playCurrentMedia();return}
+  if(!taking&&e.key.toLowerCase()==='m'){e.preventDefault();playCurrentMedia();return}
   if(e.target.tagName==='BUTTON'&&['Enter',' '].includes(e.key)) return
   if(['ArrowRight','ArrowDown','PageDown','Enter',' '].includes(e.key)){e.preventDefault();playback(1)}
   if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();playback(-1)}
@@ -360,7 +371,7 @@ screenCanvas.onpointerdown=e=>{
   const s=showState
   if(!s||s.transitioning||!e.isPrimary||e.button!==0)return
   s.suppress=false
-  if(!s.hasModel)return
+  if(!s.hasModel||taking)return
   const l=actionUnder(e)
   if(l?.type!=='model3d'||l.jump||l.href)return
   s.angles??=new Map()
@@ -414,15 +425,19 @@ screenCanvas.onpointermove=e=>{
 }
 $('resetView').onclick=resetShowModel
 screenCanvas.onclick=e=>{
+  if(taking&&(showState?.transitioning||showState?.cut))return
   if(showState?.suppress){showState.suppress=false;return}
   const layer=actionUnder(e)
   if(layer&&showState.triggers.sources.has(layer.id)){
     if(!showState.clicked.has(layer.id)){
-      showState.clicked.set(layer.id,performance.now())
+      const at=performance.now()
+      showState.clicked.set(layer.id,at)
+      if(taking)saveTakeEvent(showState,'click',layer.id,at)
       animateShow(null,true)
     }
     return
   }
+  if(taking&&layer)return
   if(layer?.href&&sourceLink(layer.href))window.open(layer.href,'_blank','noopener,noreferrer')
   else if(layer?.jump)followSlide(layer.jump)
   else if(layer?.type==='media')togglePlayback(layer)
@@ -434,18 +449,24 @@ $('present').onclick=()=>present(current)
 
 let filmId=0,filmRecord,activeReel,filmRequest=0
 const chapterMovie=$('chapterMovie'),holdMovie=$('holdMovie'),mediaMovie=$('mediaMovie')
-function movieOptions(){return {hold:Math.round(holdMovie.valueAsNumber*1000),mediaMode:mediaMovie.value}}
+function movieOptions(){return {...movieDraft,hold:Math.round(holdMovie.valueAsNumber*1000),mediaMode:mediaMovie.value}}
 function movieBusy(value){
   holdMovie.disabled=value
   mediaMovie.disabled=value||!activeReel?.hasMedia
+  takeBusy(value)
+  for(const id of ['chapterMovie','seekMovie','toggleMovie'])$(id).disabled=value
 }
 const movieDialog=$('movieDialog')
 movieDialog.onclose=()=>{
   filmRequest++
+  movieDraft=takeView=null
+  takeIndex=-1
+  takeRows.replaceChildren();cueRows.replaceChildren()
+  clearTakeEdit()
   chapterMovie.onchange=holdMovie.onchange=mediaMovie.onchange=null
   cancelAnimationFrame(filmId);activeReel?.dispose();activeReel=null;filmRecord?.abort();$('movieFrame').replaceChildren();$('seekMovie').oninput=$('toggleMovie').onclick=null}
 $('closeMovie').onclick=()=>movieDialog.close()
-$('webm').onclick=()=>openTimeline(0)
+$('webm').onclick=()=>startTakeEditor()
 async function openTimeline(index=0){
   try{
     const request=++filmRequest
@@ -457,13 +478,14 @@ async function openTimeline(index=0){
     if(filmRequest!==request){reel.dispose();return}
     activeReel?.dispose()
     activeReel=reel
+    clearTakeEdit()
     movieBusy(false)
     const slider=$('seekMovie'),button=$('toggleMovie'),status=$('movieStatus')
     $('movieFrame').replaceChildren(reel.canvas)
     slider.max=reel.duration
     chapterMovie.replaceChildren(...reel.chapters.map(c=>new Option((c.index+1)+'　'+c.title,c.index)))
     const modeTip={all:'所有音视频进入时间轴。',auto:'单击媒体仅显示封面。',poster:'仅显示音视频封面。'}
-    status.textContent='单击动画自动排入时间轴。'+(reel.hasMedia?modeTip[options.mediaMode]:'')+'设置只影响视频预览和导出，录制时请保持标签页在前台。'
+    status.textContent=takeStatus(reel)+(reel.hasMedia?modeTip[options.mediaMode]:'')+'录制 WebM 时保持标签页在前台。'
     $('recordStatus').textContent=''
     let playing=false,seeking=false,requested=null
     const preview=async ms=>{
@@ -485,6 +507,7 @@ async function openTimeline(index=0){
       else reel.draw(ms)
       const chapter=reel.chapters.findIndex(c=>c.end>ms)
       chapterMovie.selectedIndex=chapter<0?reel.chapters.length-1:chapter
+      updateTakeView(reel,ms)
       slider.value=ms
       $('movieTime').textContent=(ms/1000).toFixed(2)+' / '+(reel.duration/1000).toFixed(2)+' s'
     }
@@ -525,10 +548,12 @@ async function openTimeline(index=0){
       filmId=requestAnimationFrame(run)
     }
     if(!movieDialog.open)movieDialog.showModal()
+    return true
   }catch(e){
     movieBusy(false)
     if(movieDialog.open)$('movieStatus').textContent=e.message
     else notify(e)
+    return false
   }
 }
 $('renderWebm').onclick=async()=>{

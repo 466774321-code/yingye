@@ -848,7 +848,7 @@ function motionPanel(s){
   }
   node('hr',ed)
   action(ed,'从本页预览',()=>present(current),'full accent')
-  action(ed,'查看动效时间轴',()=>openTimeline(current),'full ghost')
+  action(ed,'查看动效时间轴',()=>startTakeEditor(current),'full ghost')
 }
 function trialPanel(parent,index,report,ticket){
   if(!report.suggestions.length)return

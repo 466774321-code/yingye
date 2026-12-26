@@ -234,17 +234,28 @@
 </dialog>
 <dialog id="movieDialog">
   <div class="dialogTitle"><h2>动效时间轴</h2><button id="closeMovie" aria-label="关闭时间轴" data-icon="close"></button></div>
-  <div id="movieFrame"></div>
+  <div class="moviePreview"><div id="movieFrame"></div><div id="movieCaption" hidden></div></div>
   <div class="row"><button id="toggleMovie" class="accent">播放</button><input aria-label="预览时间点" type="range" step="1" min="0" id="seekMovie"><span id="movieTime"></span></div>
   <div class="row movieTools">
     <label>跳到页面<select id="chapterMovie"></select></label>
     <label>手动页停留（秒）<input id="holdMovie" type="number" min="0" max="600" step="0.1" value="1.7"></label>
     <label>音视频<select id="mediaMovie"><option value="auto">按放映设置</option><option value="all">全部自动播放</option><option value="poster">仅显示封面</option></select></label>
   </div>
-  <p id="movieStatus"></p>
-  <div class="row"><button class="primary" id="renderWebm">导出 WebM</button><span id="recordStatus"></span></div>
+  <p id="movieStatus" role="status"></p>
+  <div class="row takeButtons"><button class="primary" id="renderWebm">导出 WebM</button><button class="accent" id="takeStart">录制点击</button><button class="ghost" id="takeSrt">下载 SRT</button><button class="ghost" id="takeVtt">下载 VTT</button><span id="recordStatus" role="status"></span></div>
+  <details id="takeEditor">
+    <summary>校订动作、字幕与旁白</summary>
+    <p>录制从第一页开始。单击对象或按 → 前进，按 Esc 结束。只记录本页操作与顺序换页。字幕来自讲稿或下方校订，单独下载。关闭窗口前可保存到工程。</p>
+    <div class="row takeButtons"><button class="accent" id="takeSave">保存到工程</button><button class="ghost" id="takeLoad">读取录制 JSON</button><button class="ghost" id="takeExport">下载录制 JSON</button><button id="takeClear">清空动作</button></div>
+    <div class="row takeButtons"><button class="ghost" id="takeVoice">添加旁白</button><span id="voiceName">支持 WAV、MP3</span><label>延迟（毫秒）<input id="voiceDelay" type="number" step="1" min="0" max="3600000"></label><label>音量（%）<input id="voiceGain" type="number" min="0" max="100" step="1"></label><button id="clearVoice">移除旁白</button></div>
+    <div class="row takeButtons"><strong id="takePage"></strong><span>时间从本页转场结束开始计算，单位为毫秒。</span><label>未录制的对象<select id="takeMissing"><option value="initial">保持初始状态</option><option value="final">显示结束状态</option></select></label></div>
+    <div id="takeRows"></div>
+    <div class="row takeButtons"><label><input id="takeNotes" type="checkbox" checked> 未校订页使用讲稿</label><label><input id="takeShow" type="checkbox"> 预览字幕</label><button class="ghost" id="takeInsert">添加字幕</button><button id="takeReset">恢复本页讲稿</button></div>
+    <div id="cueRows"></div>
+    <div class="row takeButtons"><button class="accent" id="takeApply">应用本页修改</button><button id="takeDiscard" hidden>放弃本页修改</button><span id="takeResult" role="status"></span></div>
+  </details>
 </dialog>
-<dialog id="presentation" aria-label="幻灯片放映"><div id="showPage"><canvas id="screen" width="1920" height="1080"></canvas><div id="showWeb"></div></div><div class="playbar"><button id="showPrev" data-icon="prev" aria-label="上一步"></button><span id="counter"></span><button id="showNext" data-icon="next" aria-label="下一步"></button><button id="showMedia" title="播放或暂停当前媒体 (M)" hidden>播放媒体</button><button id="resetView" title="复位模型 (R)" hidden>复位 3D</button><button id="stopWeb" hidden>停止交互</button><select id="showLinks" aria-label="跳转到关联页" hidden></select><button id="exitShow" data-icon="close" aria-label="退出放映"></button></div></dialog>
+<dialog id="presentation" aria-label="幻灯片放映"><div id="showPage"><canvas id="screen" width="1920" height="1080"></canvas><div id="showWeb"></div></div><span id="takeBadge" hidden></span><div class="playbar"><button id="showPrev" data-icon="prev" aria-label="上一步"></button><span id="counter"></span><button id="showNext" data-icon="next" aria-label="下一步"></button><button id="showMedia" title="播放或暂停当前媒体 (M)" hidden>播放媒体</button><button id="resetView" title="复位模型 (R)" hidden>复位 3D</button><button id="stopWeb" hidden>停止交互</button><select id="showLinks" aria-label="跳转到关联页" hidden></select><button id="exitShow" data-icon="close" aria-label="退出放映"></button></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="node_modules/pptxgenjs/dist/pptxgen.bundle.js"></script>
 <script src="assets.js"></script>
@@ -277,6 +288,7 @@
 <script src="statistics.js"></script>
 <script src="statistics-pages.js"></script>
 <script src="media.js"></script>
+<script src="recording.js"></script>
 <script src="timeline.js"></script>
 <script src="pdf.js"></script>
 <script src="viewer-template.js"></script>
@@ -293,5 +305,6 @@
 <script src="controls.js"></script>
 <script src="actions.js"></script>
 <script src="play.js"></script>
+<script src="take-editor.js"></script>
 </body>
 </html>

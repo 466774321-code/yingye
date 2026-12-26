@@ -6,25 +6,49 @@ function mediaElement(l){
   el.preload='auto'
   return el
 }
-async function automaticMedia(page,mode='auto'){
-  if(mode==='poster')return []
-  const layers=[]
-  walk(page.layers,l=>{if(l.type==='media'&&(l.autoplay||mode==='all')) layers.push(l)})
-  return Promise.all(layers.map(async layer=>{
-    const el=mediaElement(layer)
+async function readyClip(layer){
+  const el=mediaElement(layer)
+  try{
     await new Promise((ok,bad)=>{
       el.onloadeddata=ok
       el.onerror=()=>bad(Error(layerTitle(layer)+' 无法解码，请检查音视频格式或改用单击播放'))
       el.src=layer.src
     })
     el.onloadeddata=el.onerror=null
-    if(!positive(el.duration)) throw Error('无法读取媒体时长')
+    if(!positive(el.duration))throw Error('无法读取媒体时长')
     const delay=layer.mediaDelay||0,duration=Math.ceil(el.duration*1000)
     return {el,layer,delay,duration,end:delay+duration,video:!!el.videoWidth}
-  }))
+  }catch(e){releasePlayer(el);throw e}
+}
+async function automaticMedia(page,mode='auto'){
+  if(mode==='poster')return []
+  const layers=[]
+  walk(page.layers,l=>{if(l.type==='media'&&(l.autoplay||mode==='all')) layers.push(l)})
+  const results=await Promise.allSettled(layers.map(readyClip))
+  const failed=results.find(r=>r.status==='rejected')
+  if(failed){
+    for(const r of results)if(r.value)releasePlayer(r.value.el)
+    throw failed.reason
+  }
+  return results.map(r=>r.value)
+}
+async function readyScene(page,mode){
+  const [images,media]=await Promise.allSettled([readyImages(page.layers),automaticMedia(page,mode)])
+  if(images.status==='rejected'||media.status==='rejected'){
+    for(const t of media.value||[])releasePlayer(t.el)
+    throw images.reason||media.reason
+  }
+  return [images.value,media.value]
+}
+async function narrationTrack(value){
+  const {src,volume=1,offset=0}=value
+  if(typeof src!=='string'||!/^data:audio\/(wav|mpeg|mp3);base64,[a-zA-Z0-9+/=]+$/.test(src))throw Error('旁白需要本地 WAV 或 MP3')
+  if(!unit(volume)||!Number.isSafeInteger(offset)||offset<0||offset>3600000)throw Error('旁白音量应为 0 到 1，延迟应为 0 到 3600000 整数毫秒')
+  const clip=await readyClip({type:'media',name:'旁白',src,volume})
+  return {...clip,start:offset,narration:true}
 }
 function releasePlayer(el){
-  el.onended=el.onpause=el.onplaying=el.onerror=el.onseeked=null
+  el.onloadeddata=el.onended=el.onpause=el.onplaying=el.onerror=el.onseeked=null
   el.pause()
   el.removeAttribute('src');el.load()
 }
@@ -69,11 +93,11 @@ async function soundBuffers(tracks){
   return sounds
 }
 function scheduleSound(context,out,sounds,at=0){
-  for(const {buffer,start,layer} of sounds){
+  for(const {buffer,start,layer,duration} of sounds){
     const source=context.createBufferSource(),gain=context.createGain()
     source.buffer=buffer;gain.gain.value=layer.volume??.8
     source.connect(gain);gain.connect(out)
-    source.start(at+start/1000)
+    source.start(at+start/1000,0,duration/1000)
   }
 }
 // Frame-accurate PCM for file export. The browser recorder streams in real

@@ -18,7 +18,7 @@ function capabilities(target='pptx'){
   const native=['pptx','officeBundle'].includes(target),web=['officeBundle','interactiveHtml'].includes(target)
   return {version:1,target,targets:{...deliveryNames},abilities:{...abilityNames},size:{width:W,height:H,unit:'px'},timeUnit:'ms',
     modes:[...modes],native,web,dependencies:target==='officeBundle'?['PowerPoint','contentAddIn','HTTPS player','Office.js']:[],
-    objectClicks:native?'experimental':target==='interactiveHtml'?'once':'static',host:'HOST_NOT_RUN',
+    objectClicks:native?'experimental':target==='interactiveHtml'?'once':target==='video'?'recorded':'static',host:'HOST_NOT_RUN',
     mainSequence:native||['video','interactiveHtml'].includes(target)?Object.keys(motionLabels):[],
     interactions:structuredClone(interactionSchema),limits:{webPackageBytes:24*1024*1024,localModules:256,moduleDepth:64}}
 }
@@ -66,6 +66,8 @@ function planExport(input=project,options={}){
     const page=['pdf','viewer'].includes(target)?staticScene(original,request.state??p.staticState):original
     const policies=objectPolicies(page.layers,mode),nodes=nodesOf(page)
     const sources=new Set((s.interactions||[]).map(a=>a.on.sourceId))
+    const recording=target==='video'?request.actions??input.playback?.actions:null
+    const recorded=new Set(Array.isArray(recording)?recording.filter(a=>a?.slideId===slideId).map(a=>a.sourceId):[])
     const objects=[]
     const issue=(level,code,msg,id,alts)=>add(level,code,msg,{index,slideId,objectId:id},alts)
     for(const warning of page.warnings)issue('warning','LAYOUT_WARNING',warning)
@@ -105,7 +107,9 @@ function planExport(input=project,options={}){
         issue('warning',rule.kind==='raster'?'RASTERIZED':'APPROXIMATION',rule.reason||'外观近似',l.id)
       }
       if(sources.has(l.id)){
-        addFeature('click',native||target==='interactiveHtml','对象点击将变为静态画面',['pptx','interactiveHtml'])
+        const message=target!=='video'?'对象点击将变为静态画面':recorded.has(l.id)?'按记录时间回放，成片不能再点击':
+          '没有录制此点击，目标保留'+((request.missing??input.playback?.missing)==='final'?'结束':'初始')+'状态'
+        addFeature('click',native||target==='interactiveHtml',message,['pptx','interactiveHtml'])
         summary.clicks++
         if(native)issue('info','TRIGGER_EXPERIMENTAL','对象触发器需在目标 PowerPoint 放映并保存重开验证',l.id)
       }
