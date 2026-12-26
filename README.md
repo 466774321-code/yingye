@@ -27,6 +27,7 @@ npm run build
 - **录制操作**　从「文件 → 导出动效预览 WebM」录制对象点击，按页调整动作时刻与字幕，添加本地旁白。可用 `film` [逐帧导出 MP4](docs/guide.md#录制点击与字幕)。
 - **试放映**　打开内置的「矢量与动效」，按 F5 查看平滑切换，按 Esc 返回编辑器。
 - **改现有演示**　在「文件 → 打开 JSON 或 PPTX」中选择一份[案例](examples/)。建议另存为工程 JSON，保留后续修改所需的图层和资源。
+- **烘焙三维光照**　点击插入工具栏的「… → 导入并烘焙 GLB」，左右同步转动模型比较效果。也可以插入耳机模型示例，在右侧选择「自动烘焙光照」。烘焙和导出都在本机完成，PPTX 中保留可旋转的原生模型。见[烘焙、恢复与 AI 调用](docs/guide.md#自动烘焙光照)。
 - **修复文字排版**　在「检查 → 预览文字修复」中对照调整前后的文字框。可按页采用并整体撤销。在「文字排版设置」里可选整稿、页边距、避让间隔和移动上限。[AI 和命令行也能生成建议](docs/guide.md#预览文字修复)。
 - **写一页设计**　点击「AI 设计」，把下面的代码粘贴进去，选择「追加页面」，再点击「导出 PPTX」。
 
@@ -124,6 +125,7 @@ npm run plan -- slide.html --target=pptx --out=.build/plan.json
 npm run export -- slide.html .build/tide.pptx --pdf --viewer
 npm run plan -- slide.html --verify=.build/tide.pptx --out=.build/check.json
 npm run demo:triggers
+npm run bake -- assets/AirPods-Max.glb .build/headphones.glb --lighting=studio --size=2048 --project
 npm run export -- ./site .build/demo.pptx --web --live --office --interactive
 npm test
 npm run release
@@ -131,6 +133,7 @@ npm run release
 
 - 「检查 → 按交付格式检查」与 `plan` 共享[交付规则](docs/guide.md#按对象约定交付能力)，列出每个对象能否编辑、点击或运行。每项要求可用 `targets` 限定格式，例如只要求 PPTX 里的标题能整段编辑，同时导出 PDF 讲义。传入 `--verify` 可回读成稿核对实际结构。
 - `export` 同时生成总览 PNG 和检查报告。可用已保存的工程 JSON。全部请求的格式生成成功后才替换旧文件。
+- `bake` 把静态 GLB 的光照写入新 GLB。加 `--project` 同时生成可恢复原材质的工程 JSON，接着用 `npm run export -- .build/headphones.json .build/headphones.pptx` 导出。浏览器中可直接调用 `Yingye.bakeModel(file, options)`。
 - `demo:triggers` 生成同一份两页点击样例的 PPTX、交互 HTML 和工程 JSON。可以离线打开 HTML 直接试用，PPTX 仍需在目标 PowerPoint 上实测。
 - `npm run proof -- source.json .build/check --refine-layout` 在本机渲染器中复测文字框修正。也可以在编辑器中[导出指定页的反馈包](docs/guide.md#ai-设计与修改)，让 AI 提议修改，逐页对照后再应用。
 - `npm run check:examples` 对 README 列出的展示稿逐份执行[两轮往返检查](docs/guide.md#检查导出与二次回读)，写入 `.build/quality/examples.json`。不改动成稿。

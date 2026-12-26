@@ -3,8 +3,9 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "npm run build && node tests/studio.cjs && node tests/webview.cjs && node tests/web-package.cjs && node tests/statistics.cjs && node tests/interactions.cjs && node tests/delivery.cjs && node tests/replay.cjs && node tests/capture.cjs && node tests/revision.cjs && node tests/modules.cjs && node tests/startup.cjs && node tests/recording.cjs && node tests/web-layout.cjs && node tests/roundtrip.cjs && node tests/design.cjs && node tests/bindings.cjs && node tests/states.cjs && node tests/motion.cjs && node tests/performance.cjs && node tests/page-records.cjs && node tests/layout-repair.cjs && node tests/flow.cjs",
+    "test": "npm run build && node tests/studio.cjs && node tests/bake.cjs && node tests/webview.cjs && node tests/web-package.cjs && node tests/statistics.cjs && node tests/interactions.cjs && node tests/delivery.cjs && node tests/replay.cjs && node tests/capture.cjs && node tests/revision.cjs && node tests/modules.cjs && node tests/startup.cjs && node tests/recording.cjs && node tests/web-layout.cjs && node tests/roundtrip.cjs && node tests/design.cjs && node tests/bindings.cjs && node tests/states.cjs && node tests/motion.cjs && node tests/performance.cjs && node tests/page-records.cjs && node tests/layout-repair.cjs && node tests/flow.cjs",
     "benchmark": "npm run build && node scripts/benchmark.cjs",
+    "bake": "node scripts/bake.cjs",
     "check:examples": "npm run build && node scripts/check-examples.cjs",
     "plan": "node scripts/plan.cjs",
     "refresh": "node scripts/refresh.cjs",
@@ -26,7 +27,8 @@
     "parse5": "^8.1.1",
     "pptxgenjs": "4.0.1",
     "svgpath": "^2.6.0",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "xatlas-wasm": "0.2.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

@@ -46,6 +46,7 @@ $('addSvg').onclick=()=>chooseFile('.svg',async f=>{
   if(warnings.length) notify([...new Set(warnings)].join('\n'))
 })
 $('glb').onclick=()=>uploadModel()
+$('bakeGlb').onclick=()=>chooseFile('.glb',async file=>editBake(null,await modelSource(file),file.name))
 $('modelDemo').onclick=safely(()=>addLayer({type:'model3d',x:380,y:60,w:520,h:600}))
 $('media').onclick=uploadMedia
 $('addWebview').onclick=()=>editWebview()

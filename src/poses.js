@@ -1,5 +1,5 @@
 // One GLB, any number of poses. Angles use degrees in projects and the
-// exported am3d:rot transform. The GLB binary is never changed by the editor.
+// exported am3d:rot transform. Posing never changes the embedded GLB.
 function modelAngles(rotation={}){
   if(!rotation||typeof rotation!=='object'||Array.isArray(rotation))throw Error('请提供 3D 姿态角度')
   const result={}
@@ -10,9 +10,14 @@ function modelAngles(rotation={}){
   }
   return result
 }
+function modelBytes(data){
+  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(data)
+  const s=atob(data),out=new Uint8Array(s.length)
+  for(let i=0;i<out.length;i++)out[i]=s.charCodeAt(i)
+  return out
+}
 function modelViewer(info){
-  const bytes=Uint8Array.from(atob(info.data),ch=>ch.charCodeAt(0))
-  return modelTools.openModel(bytes.buffer,{lighting:info.lighting})
+  return modelTools.openModel(modelBytes(info.data).buffer,{lighting:info.lighting})
 }
 // The built-in model has a tightly cropped, non-square Office poster.
 // Local GLBs rendered here instead include margins in a fixed square.

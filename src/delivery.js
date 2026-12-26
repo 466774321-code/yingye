@@ -27,6 +27,8 @@ function capabilities(target='pptx'){
     groupFlow:{defaults:{...flowDefaults},directions:['row','column'],align:Object.keys(flowAlign),justify:Object.keys(flowJustify),
       html:{attribute:'data-flow',modes:['auto','fixed'],display:'flex',wrap:false},unit:'px',export:'fixedFrames',reimport:'unchangedGroups'},
     layoutRepair:{defaults:layoutLimits({}),unit:'px',fields:[...revisionFields],scope:'canvasText'},
+    modelBake:{sizes:[...bakeSizes],lighting:Object.keys(bakeLights),defaults:{...defaultBake},
+      strength:{min:.1,max:.95},scope:'staticGLB',offline:true,restore:'project'},
     mainSequence:native||['video','interactiveHtml'].includes(target)?Object.keys(motionLabels):[],
     statePages:{method:'jump',maxStates:maxPageStates,requiresPreview:true},dataBindings:Object.keys(bindingKinds),
     interactions:structuredClone(interactionSchema),limits:{webPackageBytes:24*1024*1024,localModules:256,moduleDepth:64}}

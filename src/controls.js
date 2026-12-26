@@ -608,6 +608,13 @@ function editLayer(t){
   }
   if(t.type==='model3d'){
     action(ed,'调整 3D 姿态',()=>adjustPose(t),'full accent')
+    const bake=t.model?.bake
+    if(!bake||bake.original)action(ed,bake?'调整烘焙与恢复原材质':'自动烘焙光照',()=>editBake(t),'full ghost')
+    if(bake){
+      help(bakeLights[bake.lighting]+' · '+bake.size+' px · 已固定 '+Math.round(bake.strength*100)+'% 光照')
+      if(!bake.original)help('此文件只有烘焙结果。要更换烘焙布光，请打开原映页工程或替换原始 GLB。')
+      action(ed,'保存烘焙后的 GLB',()=>saveBakedModel(t.model,t.name),'full ghost')
+    }
     selectControl(ed,'PowerPoint 首帧',t,'officePreview',{native:'由 PowerPoint 渲染',poster:'使用预览图'},officePreview(t))
     help('选原生渲染可减少第一次转动时的反光变化。两种方式都保留兼容预览图。')
     action(ed,'替换 GLB 模型',()=>uploadModel(t),'full ghost')

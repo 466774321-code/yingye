@@ -503,6 +503,8 @@ async function importPptx(file){
             const rotation=Object.fromEntries(['x','y','z'].map(k=>[k,num(angles,'a'+k)/60000]))
             const lighting=readModelRig(model)
             const info={unit,offset,data,rotation,poster:assets[src],...(lighting?{lighting}:{})}
+            const bake=embeddedBake(data)
+            if(bake)info.bake=bake
             const base={...b,type:'model3d',model:info}
             const layer=await recoverPictureFrame(shape,nv,base,assets[src],frameCache)
             const view=readModelView(model,num(ext,'cy'))

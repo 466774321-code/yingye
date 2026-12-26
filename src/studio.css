@@ -308,3 +308,34 @@ body:has(>#presentation[open])>:is(header,main){visibility:hidden}
 #stateGallery section{min-width:0;overflow-wrap:anywhere}
 #stateDesk .stateDecision{align-items:center;border-top:1px solid var(--line);padding-top:14px}
 #stateDesk .stateDecision label{display:flex;flex-direction:row;align-items:center;font-size:13px;color:var(--ink)}
+/* Compare the two live views at exactly the same scale and angle. */
+#bakeDialog{width:min(904px,96vw)}
+.bakePair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bakePair>div{background:radial-gradient(#fcfdff,#e7e9f3);position:relative;min-width:0;border-radius:10px;overflow:hidden}
+.bakePair.dark>div{background:radial-gradient(#222530,#08090e)}
+.bakePair span{position:absolute;top:10px;left:10px;padding:3px 9px;border-radius:12px;pointer-events:none;background:#ffffffda;font-size:12px;color:#42495a;z-index:1}
+.bakePair.dark span{color:#f2f4ff;background:#ffffff15}
+#bakeAfter,#bakeBefore{display:grid;place-items:center;width:min(100%,41dvh);aspect-ratio:1;margin:auto;touch-action:none;cursor:grab;user-select:none}
+.bakePair canvas{width:100%;height:auto;pointer-events:none;transform:scale(var(--zoom,1))}
+#bakePair>div>div:active{cursor:grabbing}
+#bakeAfter:empty:after{content:"烘焙效果将在这里显示";color:#9299ab;font-size:13px;text-align:center}
+.bakeTools{margin:8px 0 12px;flex-wrap:wrap}
+.bakeTools label{margin:0;flex-direction:row;align-items:center}
+.bakeTools input{width:min(17vw,120px);padding:0;accent-color:var(--accent)}
+#bakeZoomLabel{min-width:40px;font-variant-numeric:tabular-nums;font-size:12px}
+.bakeTools button{min-height:26px;font-size:12px;padding:3px 8px}
+.bakeSettings{display:grid;grid-template-columns:1fr 1fr 1.25fr auto;align-items:end;gap:16px}
+.bakeSettings label{display:grid;gap:5px;margin:0}
+.bakeSettings input,.bakeSettings button,.bakeSettings select{height:36px;margin:0}
+.bakeSettings input{padding:0;accent-color:var(--accent)}
+#bakePercent{color:var(--accent);font-variant-numeric:tabular-nums}
+.bakeReport{min-height:44px;margin:10px 0 6px;padding:6px 12px;gap:12px;font-size:13px;background:var(--canvas);border-radius:8px}
+#bakeStatus[data-error]{color:#9e3516}
+#bakeProgress{width:min(26%,175px);height:10px;accent-color:var(--accent)}
+.bakeSync{display:flex;flex-direction:row;align-items:center;gap:8px;margin:12px 0;color:var(--ink)}
+.bakeSync input{width:auto;accent-color:var(--accent)}
+@media(max-width:640px){
+  .bakeSettings{grid-template-columns:1fr 1fr;gap:8px}
+  .bakePair span{font-size:10px;top:4px;left:4px;padding:1px 4px}
+  .bakeTools small{min-width:100%}
+}

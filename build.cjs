@@ -41,8 +41,16 @@ for(const i of [0,1,2,3,4,5,6,7,9,11,13]){
 const headphones=useModel?{data:fs.readFileSync(rootFile('assets/AirPods-Max.glb'),'base64'),poster:data('headphones.png','image/png')}:null
 const modelXML=read('assets/model.xml')
 const assets=Object.entries({photos,credits,headphones,modelXML,starterProject}).map(([key,value])=>'const '+key+'='+JSON.stringify(value).replaceAll('<','\\u003c')).join('\n')
-const bundle=(file,name)=>esbuild.buildSync({entryPoints:[file],absWorkingDir:__dirname,bundle:true,minify:true,write:false,globalName:name,legalComments:'inline'}).outputFiles[0].text
-const embedded={'viewer-template.js':'const viewerTemplate='+JSON.stringify(readSource('viewer.html')).replaceAll('<','\\u003c'),'assets.js':assets,'model-view.js':bundle('src/model-view.js','modelTools'),'svgpath.js':bundle('svgpath','SvgPath')}
+const bundle=(file,name,define={})=>esbuild.buildSync({entryPoints:[file],absWorkingDir:__dirname,bundle:true,minify:true,write:false,globalName:name,define,legalComments:'inline'}).outputFiles[0].text
+// file:// builds cannot fetch a companion worker or .wasm. Instantiate the
+// embedded atlas builder on demand, off the editor's main thread.
+const atlasWorker=bundle('src/atlas-worker.js','atlasWorker',{
+  // The loader still resolves a filename when given bytes. A blob: URL has no base path.
+  'import.meta.url':JSON.stringify('file:///atlas-worker.js'),
+  ATLAS_WASM:JSON.stringify(fs.readFileSync(rootFile('node_modules/xatlas-wasm/dist/xatlas.wasm'),'base64'))
+})
+const modelTools=bundle('src/model-view.js','modelTools',{ATLAS_WORKER:JSON.stringify(atlasWorker)})
+const embedded={'viewer-template.js':'const viewerTemplate='+JSON.stringify(readSource('viewer.html')).replaceAll('<','\\u003c'),'assets.js':assets,'model-view.js':modelTools,'svgpath.js':bundle('svgpath','SvgPath')}
 embedded['web-package.js']=bundle('src/web-package.js','webPackage')
 embedded['web-runtime.js']=readSource('web-runtime.js')+'\nconst webRuntimeSource=sourceLink.toString()+"\\n"+'+JSON.stringify(readSource('web-runtime.js')).replaceAll('<','\\u003c')
 embedded['web-editor.js']='const pendulumSource='+JSON.stringify(readSource('pendulum.html')).replaceAll('<','\\u003c')+'\n'+readSource('web-editor.js')
@@ -57,7 +65,7 @@ const html=readSource('studio.html').replace('<link rel="stylesheet" href="studi
   if(!file.includes('node_modules')) new Function(source)
   return '<script>\n'+source.replace(/<\/script/gi,'<\\/script')+'\n</script>'
 })
-const licenses=['pptxgenjs/LICENSE','svgpath/LICENSE','three/LICENSE','jszip/LICENSE.markdown',
+const licenses=['pptxgenjs/LICENSE','svgpath/LICENSE','three/LICENSE','xatlas-wasm/LICENSE','xatlas-wasm/NOTICE','jszip/LICENSE.markdown',
   'parse5/LICENSE','acorn/LICENSE','entities/LICENSE','css-tree/LICENSE','mdn-data/LICENSE','source-map-js/LICENSE','parse-srcset/LICENSE']
   .map(path=>read('node_modules/'+path)).join('\n')
 fs.mkdirSync(path.dirname(output),{recursive:true})

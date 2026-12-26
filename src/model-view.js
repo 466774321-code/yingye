@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {bakeScene,checkBakeSource} from './model-bake.js'
 
 // Both renderers use the same square perspective frustum. DrawingML stores
 // the vertical field in 1/60000 degree and the camera position in EMUs.
@@ -118,10 +119,15 @@ function lightTent(name){
   map.needsUpdate=true
   return map
 }
-export async function openModel(buffer,{lighting='classic'}={}){
+async function createView(buffer,{lighting='classic'}={},baking=false){
   checkLighting(lighting)
-  glbInfo(buffer)
-  const {scene}=await new GLTFLoader().parseAsync(buffer,'')
+  const {json}=glbInfo(buffer)
+  if(baking)checkBakeSource(json)
+  const loader=new GLTFLoader(new T.LoadingManager())
+  let missingTexture=false
+  loader.manager.onError=()=>{missingTexture=true}
+  const {scene}=await loader.parseAsync(buffer,'')
+  if(baking&&missingTexture)throw Error('有贴图无法读取，已取消烘焙')
   const group=new T.Group(),model=new T.Group(),world=new T.Scene()
   model.add(scene)
   group.add(model);world.add(group)
@@ -235,7 +241,20 @@ export async function openModel(buffer,{lighting='classic'}={}){
     renderer.dispose();renderer.forceContextLoss()
   }
   try{setLighting(lighting)}catch(e){dispose();throw e}
-  return {canvas:renderer.domElement,draw,setLighting,dispose,atResolution,result,save:()=>orientedGlb(buffer,center,group.quaternion)}
+  const viewer={canvas:renderer.domElement,draw,setLighting,dispose,atResolution,result,save:()=>orientedGlb(buffer,center,group.quaternion)}
+  return {viewer,world,scene,camera,renderer}
+}
+export async function openModel(buffer,options){
+  return (await createView(buffer,options)).viewer
+}
+export async function bakeLighting(buffer,options){
+  const view=await createView(buffer,options,true)
+  try{
+    const {x,y,z}=options.rotation
+    const k=Math.PI/180
+    view.viewer.draw(y*k,x*k,z*k)
+    return await bakeScene(view,options)
+  }finally{view.viewer.dispose()}
 }
 export async function prepareModel(buffer,options){
   const viewer=await openModel(buffer,options)

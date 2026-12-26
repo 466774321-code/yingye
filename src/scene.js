@@ -470,6 +470,7 @@ function compileLayers(input,projectData={},dest={}){
     if(l.type==='model3d'&&l.model){
       modelAngles(l.model.rotation)
       modelTools.checkLighting(l.model.lighting)
+      if(l.model.bake!==undefined)checkModelBake(l.model.bake)
       if(l.model.sourceView!==undefined&&!validModelView(l.model.sourceView))throw Error('三维模型相机或视口无效')
       const renderer=l.model.sourceRenderer
       if(renderer!==undefined&&!validModelRenderer(renderer))throw Error('三维预览的渲染器信息无效')

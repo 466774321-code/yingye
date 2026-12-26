@@ -140,7 +140,7 @@ npm run film -- 工程.json 成片.mp4 1280 25 --actions=动作.json --cues=字�
 | 暖金轮廓 | `rim` | 暗调特写。用窄条反射和暖色逆光勾勒边缘，正面保留阴影 |
 | 材质优先 | `material` | 已有光照贴图的模型。映页预览和 PowerPoint 文件使用同一组点光源和环境光参数，减少叠加照明 |
 
-柔光棚拍、冷暖侧光和暖金轮廓在本地生成环境反射，并计算主光阴影。材质优先省去这层反射和额外的色调映射。转动模型时高光会随法线和粗糙度变化。切换选项会保留 GLB 内的网格、材质与贴图。光照烘焙在建模阶段完成，切换布光本身不会生成新贴图。
+柔光棚拍、冷暖侧光和暖金轮廓在本地生成环境反射，并计算主光阴影。材质优先省去这层反射和额外的色调映射。转动模型时高光会随法线和粗糙度变化。切换布光会保留 GLB 内的网格、材质与贴图。要把光影写进模型，可使用[自动烘焙光照](#自动烘焙光照)。
 
 导出后，PowerPoint 获得可旋转的 GLB、环境光、三盏点光和一张兼容预览。映页按文件里的光源参数识别预设。物理材质、反射和阴影由各播放器自行渲染，无法保证逐像素一致。前后页使用同一个 GLB、同一套布光和同一个 `morph` 名称时，映页在切换中连续计算三维角度。切换布光时采用两张预览过渡。
 
@@ -153,6 +153,56 @@ npm run film -- 工程.json 成片.mp4 1280 25 --actions=动作.json --cues=字�
 ~~~js
 const layer = slide.layers.find(l => l.type === 'model3d')
 layer.model = await Yingye.poseModel(layer.model, {x: 40, y: 25, z: 38}, {posterSize: 2048, lighting: 'orbit'})
+~~~
+
+### 自动烘焙光照
+
+在插入工具栏点「… → 导入并烘焙 GLB」。如果页面上已有模型，选中它，在右侧点「自动烘焙光照」。想先试效果，可以插入「耳机模型示例」。普通「导入 GLB 模型」仍会保留原材质。
+
+1. 初次打开会自动试算。左边是原模型在所选灯光下的样子，右边是烘焙后的模型在「材质优先」下的样子。拖动任一侧，两侧同步旋转。放大细节、切换背景和复位都只影响比较窗口。
+2. 改参数后点击「重新烘焙」。中途改参数或取消计算不会改动页面。深色产品特写可以试暖金轮廓，浅色背景可先试柔光棚拍。烘焙以页面设定的角度为主视角。想改主视角，先在「调整 3D 姿态」里应用新角度。
+3. 点击「应用到模型」或「插入烘焙模型」。跨页转动时勾选同步更新，其他未锁定的同一 GLB 会沿用各自姿态和预览尺寸，共用一个烘焙结果。批量修改可一次撤销。「保存 GLB」只下载当前结果。
+4. 保存工程 JSON 可保留原始 GLB。选中烘焙模型，点击「调整烘焙与恢复原材质 → 恢复原材质」即可使用原始数据，旋转角度不变。重新烘焙也从原始 GLB 开始。只保留 PPTX 或单独的成品 GLB 时，文件里只有已烘焙的模型。映页会识别自己的烘焙标记，防止重复叠加。
+
+| 设置 | 浏览器参数 | 用法 |
+| --- | --- | --- |
+| 烘焙布光 | `lighting` | `studio` 柔光棚拍、`orbit` 冷暖侧光、`rim` 暖金轮廓。新文件默认柔光棚拍，已有模型优先沿用可用的布光 |
+| 贴图边长 | `size` | 512、1024、2048、4096 像素。默认 2048。4K 占用更多显存和文件空间，可先用 512 试算 |
+| 固定光照强度 | `strength` | 0.1 到 0.95，默认 0.8。越高越能保留烘焙明暗，越低越受实时灯光影响 |
+| 兼容预览边长 | `posterSize` | 256 至 4096 的整数。沿用已有方形预览，新文件默认 900。与贴图尺寸分开设置 |
+
+映页使用内嵌的 [xatlas](https://github.com/jpcy/xatlas) 在后台生成独立贴图坐标。即使没有原始 UV 或多个零件共用网格，也会分别展开。渲染时从 16 个方向估计表面遮蔽，并计算主光阴影、反射和原始贴图的颜色。最终 GLB 用一张图同时提供底色和自发光，仍使用法线、金属度和粗糙度响应实时光照。应用后默认使用「材质优先」与 PowerPoint 原生首帧。若对象带有自定义相机，会按映页的固定视口重绘预览。
+
+此功能在桌面浏览器离线运行，需要 WebGL 2、WebAssembly 和 Worker。适合资源内嵌、单场景、静态的 GLB 2.0。只烘焙不透明的 PBR 表面，透明、镂空、透射和无光照材质跳过。复杂材质会转换为标准金属度和粗糙度材质，涂层等效果可能有变化。骨骼、动画、变形、压缩网格等暂不支持。换播放器时，实际高光、色调和阴影仍可能不同。工程保留原始数据会增加文件大小。
+
+**浏览器与 AI**
+
+`Yingye.loadModel` 和 `Yingye.bakeModel` 接受文件、Blob、ArrayBuffer、类型化数组、GLB 的 Base64 字符串或图层的 `model`。两者都异步返回可直接赋给三维图层的新模型，输入保持不变。只需要普通导入时调用 `loadModel`。可用 `Yingye.capabilities().modelBake` 读取参数范围。
+
+~~~js
+// file 是本机选取的 GLB。计算过程中可用 controller.abort() 取消。
+const controller = new AbortController()
+const model = await Yingye.bakeModel(file, {
+  lighting: 'rim', strength: 0.8, size: 4096, posterSize: 1600,
+  signal: controller.signal,
+  onProgress: ({stage, percent}) => console.log(stage, percent)
+})
+const turn = await Yingye.poseModel(model, {y: 90})
+const slides = [model, turn].map((m, i) => ({
+  type: 'canvas', bg: '#0A0B10', transition: i ? 'morph' : 'none',
+  layers: [{type: 'model3d', x: 280, y: 0, w: 720, h: 720, model: m, morph: '探测器'}]
+}))
+Yingye.preview({name: '烘焙光照', slides})
+// 如需恢复，可用 await Yingye.restoreModel(turn) 得到保留 90° 姿态的原模型。
+~~~
+
+**命令行**
+
+完成构建并设置好 Chrome 后，可以从原 GLB 开始直接生成 PPTX。省略 `--project` 只输出 GLB。输入和输出须使用不同文件名。
+
+~~~sh
+npm run bake -- assets/AirPods-Max.glb .build/headphones.glb --lighting=studio --size=2048 --strength=0.8 --posterSize=1200 --project
+npm run export -- .build/headphones.json .build/headphones.pptx
 ~~~
 
 ### 组合自动排版
@@ -750,6 +800,7 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | wordArt、wordArtNames、warpNames | 预设样式及名称表，wordArt('neon', 96) 返回普通文字属性 |
 | textStacks(p, index)、replaceStack(p, index, id, text) | 检测整组叠字，或生成局部修改过的新工程 |
 | frameCrop、panorama、poseModel、waveform | 计算取景、生成系列页、[重绘三维姿态与高清预览](#三维模型的预览分辨率)、从音频提取矢量波形 |
+| loadModel、bakeModel、restoreModel | 读取本地 GLB、[自动烘焙光照](#自动烘焙光照)、使用工程内的原始 GLB 恢复材质 |
 | parseData(text, {chart:true}) | 解析图表数据。省略第二个参数可解析表格 |
 | parseData(text, {chart:true, gaps:true}) | 空白和缺数标记转为 null，适用于柱状、横向条形和折线图。默认严格校验 |
 | readSpreadsheet(file, {sheet}) | 异步读取本地文件，返回 text、sheets 和当前 sheet。XLSX 或 HTML 默认选择首表，sheet 可用名称或从 1 开始的序号，同名优先 |
@@ -887,6 +938,7 @@ dotnet run --project tests/openxml -- --workbooks .build/test/statistics/*.pptx
 | 文字、公式、表格与图表 | [art-text.js](../src/art-text.js)、[math.js](../src/math.js)、[data.js](../src/data.js) |
 | 统计汇报 | [工作表读取](../src/spreadsheet.js)、[数据识别](../src/statistics.js)、[页面生成](../src/statistics-pages.js)、[交互界面](../src/statistics-editor.js)、[测试](../tests/statistics.cjs) |
 | 图片与模型 | [picture.js](../src/picture.js)、[poses.js](../src/poses.js)、[model-view.js](../src/model-view.js) |
+| 三维光照烘焙 | [浏览器接口](../src/model-lighting.js)、[网格展开](../src/atlas-worker.js)、[光照和材质](../src/model-bake.js)、[对比窗口](../src/bake-editor.js)、[命令行](../scripts/bake.cjs)、[回归测试](../tests/bake.cjs) |
 | 编辑器 | [studio.html](../src/studio.html)、[studio.js](../src/studio.js)、[editor.js](../src/editor.js)、[controls.js](../src/controls.js) |
 | 时间轴、媒体与放映 | [timeline.js](../src/timeline.js)、[media.js](../src/media.js)、[play.js](../src/play.js) |
 | 阅读稿 | [pdf.js](../src/pdf.js)、[viewer.js](../src/viewer.js) |

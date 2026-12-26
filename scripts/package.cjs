@@ -9,7 +9,7 @@ async function release(){
   const archive=new JSZip()
   const files=[
     'LICENSE','README.md','docs/guide.md','docs/upgrade-plan.md','docs/engine-status.md','docs/performance-baseline.json','docs/showcase.jpg','build.cjs','package.json','package-lock.json',
-    '.gitignore','.gitattributes','tests/studio.cjs','tests/webview.cjs','tests/web-package.cjs','tests/statistics.cjs','tests/interactions.cjs',
+    '.gitignore','.gitattributes','tests/studio.cjs','tests/bake.cjs','tests/webview.cjs','tests/web-package.cjs','tests/statistics.cjs','tests/interactions.cjs',
     'tests/delivery.cjs',
     'tests/replay.cjs',
     'tests/capture.cjs',
