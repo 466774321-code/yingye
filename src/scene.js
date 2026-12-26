@@ -75,11 +75,11 @@ function fallbackFamilies(name){
   return cjkSans
 }
 const genericFamily=name=>/^(sans-serif|serif|monospace|system-ui|cursive|fantasy)$/i.test(name)
-function familyList(name){
-  return [name,...fallbackFamilies(name)].map(f=>genericFamily(f)?f:'"'+f+'"').join(',')
+function familyList(name,requested=[]){
+  return [...new Set([name,...requested,...fallbackFamilies(name)])].map(f=>genericFamily(f)?f:'"'+f+'"').join(',')
 }
 function fontOf(t){
-  return (t.italic?'italic ':'')+(t.bold?'bold ':'')+t.size+'px '+familyList(t.font)
+  return (t.italic?'italic ':'')+(t.bold?'bold ':'')+t.size+'px '+familyList(t.font,t.fallbacks)
 }
 function useFont(c,t){
   c.font=fontOf(t)
@@ -91,7 +91,7 @@ function letters(t){
 }
 function vertical(l){return l.writingMode==='vertical-rl'||l.writingMode==='vertical-lr'}
 function textStyle(t,r){
-  return {size:r.size??t.size,font:r.font||t.font,bold:r.bold??t.bold,italic:r.italic??t.italic,
+  return {size:r.size??t.size,font:r.font||t.font,fallbacks:r.fallbacks||(r.font&&r.font!==t.font?undefined:t.fallbacks),bold:r.bold??t.bold,italic:r.italic??t.italic,
     color:r.color||t.color,spacing:r.spacing??t.spacing,underline:r.underline??t.underline,opacity:r.opacity??1}
 }
 const verticalPunctuation=Object.fromEntries(Array.from('，。、：；？！…—（）《》「」『』【】').map((ch,i)=>[ch,Array.from('︐︒︑︓︔︖︕︙︱︵︶︽︾﹁﹂﹃﹄︻︼')[i]]))
@@ -143,8 +143,31 @@ function columnPositions(l){
     return {x,y,row}
   })
 }
+// Work on graphemes so a family emoji, accent or variation selector cannot
+// get split at a soft wrap. Join opening/closing punctuation with its word.
+function wrapUnits(text,mode){
+  const glyphs=letters(text.replace(/\r\n?/g,'\n')),units=[]
+  const word=c=>!!c&&/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Nd}]/u.test(c)
+  const space=c=>/^[\t ]$/.test(c)
+  const open=c=>/^[（《「『【〈〔“‘([{]$/u.test(c)
+  const close=c=>/^[，。！？、；：）】》〉〕」』”’：%‰℃!,.:;?)\]}]$/u.test(c)
+  const joint=c=>/^['’_.-]$/u.test(c)
+  const glue=c=>c==='\u00A0'||c==='\u202F'||c==='\u2060'
+  for(let i=0;i<glyphs.length;i++){
+    const c=glyphs[i],prev=glyphs[i-1]
+    const adjacent=prev&&prev!=='\n'&&c!=='\n'&&!space(prev)&&!space(c)
+    const keep=adjacent&&(mode==='keep-all'||glue(c)||glue(prev)||open(prev)||close(c)||
+      mode!=='break-all'&&(word(prev)&&(word(c)||joint(c)&&word(glyphs[i+1]))||
+        word(c)&&word(glyphs[i-2])&&(joint(prev)||prev===','&&/^\d$/.test(c)&&/^\d$/.test(glyphs[i-2]))))
+    if(keep)units[units.length-1]+=c
+    else units.push(c)
+  }
+  return units
+}
 function textRows(t){
   if(vertical(t)) return verticalRows(t)
+  const measured=measuredRows(t)
+  if(measured)return measured
   // Preserve explicit line breaks and style boundaries. Words can break only
   // when a single word is wider than the available box.
   const rows=[]
@@ -167,7 +190,7 @@ function textRows(t){
         if(!token.trim()) return
         return add(token)
       }
-      if(t.wrap!==false&&advance>t.w&&token.length>1){
+      if(t.wrap!==false&&advance>t.w&&token.length>1&&(t.wordBreak!=='keep-all'||['anywhere','break-word'].includes(t.overflowWrap))){
         const chars=letters(token)
         if(chars.length>1){chars.forEach(add);return}
       }
@@ -176,10 +199,9 @@ function textRows(t){
       width+=advance
       max=Math.max(max,f.size)
     }
-    for(const token of r.text.replaceAll('\r','').match(/\n|[a-zA-Z0-9]+(?:[.'’_-][a-zA-Z0-9]+)*|[^a-zA-Z0-9\n]+/gu)||[]){
-      if(token==='\n') flush()
-      else if(/^[a-zA-Z0-9]/.test(token)) add(token)
-      else for(const ch of letters(token)) add(ch)
+    for(const token of wrapUnits(r.text,t.wordBreak)){
+      if(token==='\n')flush()
+      else add(token)
     }
   }
   flush()
@@ -201,10 +223,12 @@ function checkStroke(s){
   return s&&(isColor(s.color)||s.gradient)&&(!s.gradient||checkGradient(s.gradient))&&Number.isFinite(s.width)&&s.width>=0&&unit(s.opacity??1)&&[undefined,'solid','dot','dash'].includes(s.dash)&&[undefined,'center','inside'].includes(s.align)
 }
 function checkText(t){
-  return [undefined,'horizontal-tb','vertical-rl','vertical-lr'].includes(t.writingMode)&&(typeof t.text==='string'||Array.isArray(t.runs))&&positive(t.size)&&validFont(t.font)&&
+  const stack=r=>r.fallbacks===undefined||Array.isArray(r.fallbacks)&&r.fallbacks.length<=16&&r.fallbacks.every(validFont)
+  return stack(t)&&[undefined,'normal','break-all','keep-all','break-word','auto-phrase'].includes(t.wordBreak)&&
+    [undefined,'normal','anywhere','break-word'].includes(t.overflowWrap)&&[undefined,'horizontal-tb','vertical-rl','vertical-lr'].includes(t.writingMode)&&(typeof t.text==='string'||Array.isArray(t.runs))&&positive(t.size)&&validFont(t.font)&&
     [undefined,'left','center','right'].includes(t.align)&&[undefined,'top','middle','bottom'].includes(t.valign)&&
     (t.leading==null||positive(t.leading))&&Number.isFinite(t.spacing??0)&&typeof t.bold==='boolean'&&
-    (!t.runs||(Array.isArray(t.runs)&&t.runs.every(r=>r&&typeof r.text==='string'&&(!r.font||validFont(r.font))&&(!r.color||isColor(r.color))&&positive(r.size??t.size)&&unit(r.opacity??1)&&Number.isFinite(r.spacing??0))))
+    (!t.runs||(Array.isArray(t.runs)&&t.runs.every(r=>r&&stack(r)&&typeof r.text==='string'&&(!r.font||validFont(r.font))&&(!r.color||isColor(r.color))&&positive(r.size??t.size)&&unit(r.opacity??1)&&Number.isFinite(r.spacing??0))))
 }
 function checkData(l){
   const gaps=['line','bar','horizontal',undefined].includes(l.chartType)

@@ -44,4 +44,39 @@ async function vectors(page){
   for(const cause of ['重复','同一文件','成环','缺失','script'])assert.ok(result.warnings.some(msg=>msg.includes(cause)))
   ok('SVG 缺失、重复、循环、外部和超量引用可诊断，其他图形保留，无网络请求')
 }
-withStudio(vectors).catch(e=>{console.error(e);process.exitCode=1})
+async function typography(page){
+  const result=await page.evaluate(async source=>{
+    const api=Yingye,p=window.flowDeck=api.parse(source)
+    const layout=api.inspectLayout(p),original=layout.elements[0].lines
+    const back=await api.importPptx(await api.exportPptx(p))
+    const canvas={name:'转换',slides:[api.toCanvas(p,0)]}
+    const restored=api.inspectLayout(canvas).elements[0].lines
+    canvas.slides[0].layers[0].w=620
+    const wide=api.inspectLayout(canvas).elements[0].lines
+    const unit=wrapUnits('A（正文），1,234.50% e\u0301 🇨🇳 👩🏽‍💻')
+    const measure=api.parse('<article><div style="position:absolute;left:80px;top:64px;width:230px;transform:rotate(15deg);font-size:24px;letter-spacing:2px;line-height:32px;resize:both">中英混排 Mixed Type</div></article>')
+    const box=api.inspectLayout(measure).sources[1]
+    return {original,restored,wide,unit,box,font:(await api.fontReport(p))[0],pre:layout.elements[1].lines,keep:layout.elements[2].lines,
+      upper:layout.elements[3].text,flow:layout.sources[1],back:api.inspectLayout(back.project).elements[0].lines}
+  },"<style>.long{font:22px/28px 'Yingye Missing', Arial,sans-serif;width:180px;overflow-wrap:anywhere}p{margin-bottom:20px;}</style><article style=\"padding:36px\"><p data-id=\"mix\" class=\"long\">AI 驱动 <b style=\"color:blue\">混排</b>，不要（拆开括号）。12.50% 和 Supercalifragilistic 👩🏽‍💻</p><p data-id=\"pre\" style=\"white-space:pre-line;font-size:22px\">第一行\n  第二行  <i>Italic</i></p><p data-id=\"stay\" class=\"long\" style=\"word-break:keep-all;overflow-wrap:normal\">InternationalDesign一二三四五六七八</p><div data-id=\"upper\" style=\"text-transform:uppercase\">Hello AI</div></article>")
+  assert.deepEqual(result.restored,result.original)
+  assert.deepEqual(result.back,result.original)
+  assert.ok(result.wide.length<result.original.length)
+  assert.equal(result.flow.lines.length,result.original.length)
+  assert.equal(result.flow.box.x,36)
+  assert.equal(result.flow.font.leading,28)
+  assert.equal(result.flow.flow.overflowWrap,'anywhere')
+  assert.equal(result.box.box.x,80)
+  assert.equal(result.box.font.spacing,2)
+  assert.ok(result.box.warnings.some(s=>s.includes('resize')))
+  assert.equal(result.box.transform.matrix.length,6)
+  assert.ok(result.original.join('').includes('👩🏽‍💻'))
+  assert.ok(result.unit.includes('1,234.50%')&&result.unit.includes('e\u0301')&&result.unit.includes('🇨🇳')&&result.unit.includes('👩🏽‍💻'))
+  assert.deepEqual(result.pre,['第一行','第二行 Italic'])
+  assert.equal(result.upper,'HELLO AI');assert.equal(result.keep.length,1)
+  assert.equal(result.font.source,'unavailable')
+  assert.ok(result.font.substitutions.some(s=>s.objectId==='mix'&&s.replacement))
+  await exportPptx(page,path.join(dir,'flow.pptx'),'flowDeck')
+  ok('网页按真实行框测量混排、字距与空白，导出回读逐行相同，修改宽度自动重排，缺字库报告定位到对象')
+}
+withStudio(async page=>{await vectors(page);await typography(page)}).catch(e=>{console.error(e);process.exitCode=1})

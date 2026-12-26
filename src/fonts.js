@@ -85,17 +85,21 @@ async function embedFonts(zip,p,pres){
 // FontFaceSet.check() also returns true when no face with that name exists.
 async function fontReport(p=project){
   const used=new Map(),local=new Map(),custom=new Map((p.fonts||[]).map(f=>[f.name.toLowerCase(),f]))
-  const add=(name,i)=>{
+  const requests=new Map()
+  const add=(name,i,objectId,fallbacks=[])=>{
     if(!validFont(name))return
     if(!used.has(name))used.set(name,new Set())
     used.get(name).add(i)
+    if(!requests.has(name))requests.set(name,new Map())
+    const key=JSON.stringify([i,objectId,fallbacks])
+    requests.get(name).set(key,{index:i,objectId,fallbacks})
   }
   for(const [i,slide] of p.slides.entries()){
     walk(layout(slide,i,p).layers,l=>{
-      if(l.type==='formula')add('Cambria Math',i)
+      if(l.type==='formula')add('Cambria Math',i,l.id)
       else if(['text','table','chart'].includes(l.type)){
-        if(l.runs?.length)l.runs.forEach(r=>add(r.font||l.font,i))
-        else add(l.font,i)
+        if(l.runs?.length)l.runs.forEach(r=>add(r.font||l.font,i,l.id,r.fallbacks||l.fallbacks))
+        else add(l.font,i,l.id,l.fallbacks)
       }
     })
   }
@@ -110,10 +114,13 @@ async function fontReport(p=project){
   return Promise.all(Array.from(used,async([name,pages])=>{
     const data=custom.get(name.toLowerCase())
     const found=await available(name)
-    let fallback
-    if(!found)for(const alt of (name==='Cambria Math'?['serif']:fallbackFamilies(name))){
-      if(await available(alt)){fallback=alt;break}
+    const substitutions=[]
+    if(!found)for(const {index,objectId,fallbacks} of requests.get(name).values()){
+      const alternatives=[...new Set([...fallbacks,...(name==='Cambria Math'?['serif']:fallbackFamilies(name))])]
+      let replacement
+      for(const alt of alternatives)if(await available(alt)){replacement=alt;break}
+      substitutions.push({index,objectId,replacement})
     }
-    return {name,pages:[...pages],source:data?'project':found?'local':'unavailable',fallback,embed:!!data?.embed}
+    return {name,pages:[...pages],source:data?'project':found?'local':'unavailable',fallback:substitutions[0]?.replacement,substitutions,embed:!!data?.embed}
   }))
 }

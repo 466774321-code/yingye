@@ -237,6 +237,10 @@ npm run plan -- dist/Triggers/Triggers.json --verify=dist/Triggers/Triggers.pptx
 
 HTML 中的统一边框默认沿内侧绘制。单层渐变和边框可保留在同一形状上。四边颜色、线型或粗细不同时，映页会生成独立路径。支持四角不同的圆角、椭圆角和 `clip-path: inset(10px 5% round 20px 4px)`。选中形状后可在「描边位置」切换内侧或居中，工程属性为 `stroke.align` 的 `inside` 或 `center`。部分阅读器会把内侧描边显示为居中，粗线条建议在目标播放器复核。
 
+网页文字按浏览器实际行框折行。支持 `white-space`、`word-break`、`overflow-wrap`、`line-height`、`letter-spacing` 与大小写转换。正文与视觉折行分开保存，修改文本、字形样式或宽度会使旧的折行位置失效。转为自由画布后由画布的排版规则重新计算。竖排和超长段落使用画布排版。不同机器缺少字体、单个字形或使用不同渲染器时字宽仍可能变化。
+
+`Yingye.inspectLayout(p, i).sources` 保留源节点路径、输出对象 ID、变换前的 `box`、变换矩阵和警告。文字节点还有请求的字体列表、字号、行高、字距、换行设置以及实测行框 `lines`。坐标以页面左上角为原点。异步 `fontReport(p)` 在 `substitutions` 中列出缺失字体对应的页码索引、对象 ID 和可用替代候选。此检查按字体名称进行，无法保证每个字符都有对应字形。PPTX 保留作者指定的首选字体。
+
 内联 SVG 和独立 .svg 文件都可用 `<use href="#icon">` 引用同一 SVG 中的 symbol、g、path、text 或基本图形。也兼容 `xlink:href`。需要调整大小时，为 symbol 提供 viewBox，为 use 设置宽高。普通图形的 x、y 使用数字或 px。每次引用都会展开为独立对象，渐变、currentColor、旋转与可编辑文字随实例计算。用 `data-id` 给实例命名。通过 `inspectLayout(...).sources` 或 `parseSVG(...).sources` 可根据原定义的 `outputs`、`instances` 和引用的 `reference` 找到输出对象。
 
 仅解析文件内的引用。外部、重复、缺失、循环的引用给出提示，其他有效图形继续转换。最多展开 20000 个节点、24 层引用。SVG 文字的倾斜和非等比缩放会近似处理，复杂 tspan 合并为一段。建议把图形放在 viewBox 内，避免依赖裁剪和滤镜。

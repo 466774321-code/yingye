@@ -1,6 +1,6 @@
 const webPrompt='以网页设计师的方式创作中文演示。只返回 HTML 片段，每页一个 1280×720 的 article，可用内联 style 或共用 style 标签、类名、CSS 变量、flex、grid 和 absolute，默认 border-box、零边距。支持标题、段落、span 富文本、混合字重和颜色、行距、字距、圆角、边框、阴影、多色标 linear-gradient 和 radial-gradient、旋转缩放、透明度、z-index、内联 SVG（path、g、rect、circle、polygon、text、同一 SVG 内的 symbol 和 use 等）。原生表格可用 table、tr、th、td，data-table-style="threeLine" 为三线表。table 设置 data-chart="bar|line|horizontal|pie|scatter" 可直接生成图表，首行系列名、首列类别，data-axis、data-percent、data-decimals 可设置数轴、百分比和小数位。为重要元素写 data-id 和 data-name，data-group 可保留组合。可用 data-export-as="native" 保留可编辑对象，只有明确需要局部转图时才用 data-export-as="image"。用 data-enter="fade|rise|left|zoom|appear|wipe|move|spin" 设置动效，data-path="M0 0 C50 0 80 -50 120 -50" 为相对位移，data-degrees 为旋转角度，data-duration 和 data-delay 用毫秒。文字可用 -webkit-text-stroke、background-clip:text、data-picture-fill="项目图片名" 配合 background-clip:text、data-word-art="chrome|neon|spectrum|mirror"、data-warp="textWave1" 或 data-text-path，article 的 data-advance 为自动翻页前停留毫秒数，data-trigger="click|after|with"，article 可设置 data-transition="fade|morph|push|wipe"，推进、擦除转场和擦除动效支持 data-direction="up|down|left|right"，相邻页同一对象用相同且页内唯一的 data-morph，data-notes 写讲稿。article 用 data-slide 指定唯一页 ID，可点击的图文用 data-jump 跳转至目标页 ID，或用 data-href 关联 HTTPS 资料页。img 指定宽高，src 可选项目图片名、内嵌 PNG/JPEG。支持本机字体、writing-mode:vertical-rl，支持四角独立圆角和各边单独描边。图片与纯图形支持 clip-path 的 polygon、path、inset、circle、ellipse。只用内嵌资源，不使用脚本、外部样式表、远程素材、伪元素。模糊与透视效果可能局部转图，核心信息保留为文字。每页围绕一个要点，注意全套演示的节奏。'
 let webCache=new WeakMap()
-const safeCSS=/^(?:display|position|top|left|bottom|right|inset|box-sizing|overflow(?:-[xy])?|(?:min-|max-)?(?:width|height)|(?:margin|padding|grid|flex|justify|align|place|gap|row-gap|column-gap|background|border|font|text|object|transform|perspective)(?:-[a-z-]+)?|color|fill(?:-opacity)?|stroke(?:-width|-opacity|-linecap|-linejoin|-dasharray)?|stop-color|stop-opacity|clip-path|writing-mode|line-height|white-space(?:-collapse)?|letter-spacing|vertical-align|opacity|z-index|-webkit-text-(?:stroke(?:-color|-width)?|fill-color)|box-shadow|filter|backdrop-filter|mix-blend-mode|aspect-ratio|table-layout|order)$/
+const safeCSS=/^(?:display|position|top|left|bottom|right|inset|box-sizing|overflow(?:-[xy])?|(?:min-|max-)?(?:width|height)|(?:margin|padding|grid|flex|justify|align|place|gap|row-gap|column-gap|background|border|font|text|object|transform|perspective)(?:-[a-z-]+)?|color|fill(?:-opacity)?|stroke(?:-width|-opacity|-linecap|-linejoin|-dasharray)?|stop-color|stop-opacity|clip-path|writing-mode|line-height|word-break|overflow-wrap|white-space(?:-collapse)?|letter-spacing|vertical-align|opacity|z-index|-webkit-text-(?:stroke(?:-color|-width)?|fill-color)|box-shadow|filter|backdrop-filter|mix-blend-mode|aspect-ratio|table-layout|order)$/
 function parseArticles(source){
   const template=document.createElement('template')
   template.innerHTML=source
@@ -117,7 +117,8 @@ function cssShadow(value,warn){
   return {...color,x,y,blur}
 }
 function cssType(style){
-  return {size:parseFloat(style.fontSize),font:style.fontFamily.split(',')[0].replace(/['"]/g,'').trim()||font,
+  const [family,...fallbacks]=cssFamilies(style)
+  return {size:parseFloat(style.fontSize),font:family||font,...(fallbacks.length?{fallbacks}:{}),
     bold:Number(style.fontWeight)>=600,italic:style.fontStyle!=='normal',underline:style.textDecorationLine.includes('underline'),
     spacing:parseFloat(style.letterSpacing)||0,...parseColor(style.webkitTextFillColor||style.color)}
 }
@@ -142,6 +143,7 @@ function applyMatrix(layer,spec){
   layer.w=w*sx;layer.h=h*sy
   layer.rotate=Math.atan2(m.b,m.a)*180/Math.PI
   layer.flipV=m.a*m.d-m.b*m.c<0
+  if(layer.webWrap&&Math.abs(sx-sy)<1e-6)layer.webWrap={...layer.webWrap,key:wrapKey(layer)}
   return layer
 }
 // Convert a semantic HTML table directly. With data-chart the first row
@@ -259,6 +261,7 @@ function webLayout(s,p={}){
     }
     for(const el of transforms.keys()) el.style.setProperty('transform','none','important')
     const origin=host.getBoundingClientRect()
+    webSourceBoxes(sourceMap,origin,transforms)
     // Keep the many-to-many mapping through flattened containers, SVG
     // groups, separate borders and text. Never include source markup here.
     function visit(el,parentRect,path){
@@ -276,6 +279,10 @@ function webLayout(s,p={}){
       const style=getComputedStyle(el)
       if(style.display==='none') return []
       const r=el.getBoundingClientRect(),d=el.dataset
+      if(style.textAlign==='justify')warn('两端对齐按左对齐近似')
+      if(style.textIndent&&parseFloat(style.textIndent))warn('文字首行缩进未保留')
+      if(style.textDecorationLine.includes('line-through'))warn('删除线未保留')
+      if(style.textOverflow==='ellipsis')warn('省略号效果未保留，输出完整文字')
       const box={x:r.left-parentRect.left,y:r.top-parentRect.top,w:r.width,h:r.height}
       const id=d.id||path
       const meta={id,name:d.name||d.group||undefined,morph:d.morph,jump:d.jump,href:d.href,bleed:d.bleed!=null}
@@ -360,24 +367,7 @@ function webLayout(s,p={}){
           nested.map((c,i)=>({c,i})).sort((a,b)=>z(a.c)-z(b.c)||Number(getComputedStyle(a.c).order)-Number(getComputedStyle(b.c).order))
             .forEach(({c,i})=>children.push(...visit(c,r,id+'-'+(i+1))))
         }else if(el.textContent.trim()){
-          const runs=[]
-          function collect(elem){
-            const st=getComputedStyle(elem)
-            if(st.display==='none') return
-            const keep=st.whiteSpace.startsWith('pre')
-            for(const child of elem.childNodes){
-              if(child.nodeType===1&&child.tagName==='BR') runs.push({text:'\n'})
-              else if(child.nodeType===1) collect(child)
-              else if(child.nodeType===3){
-                let text=keep?child.data:child.data.replace(/[\t\n\r\f ]+/g,' ')
-                if(!keep&&!runs.length) text=text.trimStart()
-                if(text) runs.push({text,...cssType(st)})
-              }
-            }
-          }
-          collect(el)
-          if(runs.length&&!style.whiteSpace.startsWith('pre')) runs.at(-1).text=runs.at(-1).text.trimEnd()
-          const text=runs.map(run=>run.text).join('')
+          const {runs,text,breaks,keepSpaces}=measuredText(el,origin,currentSource,warn)
           const pad=k=>parseFloat(style['padding'+k])+parseFloat(style['border'+k+'Width'])
           const info=cssType(style)
           const x=pad('Left'),y=pad('Top')
@@ -411,7 +401,12 @@ function webLayout(s,p={}){
             if(style.justifyContent==='center') t.align='center'
             if(style.alignItems==='center') t.valign='middle'
           }
-          if(text) children.push(t)
+          if(style.wordBreak!=='normal')t.wordBreak=style.wordBreak
+          if(style.overflowWrap!=='normal')t.overflowWrap=style.overflowWrap
+          if(text){
+            if(breaks&&!t.textPath&&!t.warp)t.webWrap={at:breaks.filter(v=>v<text.length),keep:keepSpaces,key:wrapKey(t)}
+            children.push(t)
+          }
         }
       }
       if(w&&h)children.push(...edges)
