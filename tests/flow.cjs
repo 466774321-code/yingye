@@ -48,7 +48,7 @@ async function adaptive(page){
     return {before,after,narrow:view(narrow),expanded:view(expanded),frozen:view(freeze),free:view(free),
       combined:a.inspectLayout(combined,1).elements.map(e=>e.box),overflow:a.detectOverflow(changed),report:summary.pages[0].problems,
       feedback:feedback.pages[0].elements,checks,bad,retained:original===JSON.stringify(p),prop:a.capabilities().groupFlow,
-      rebound:view(rebound),short:view(short),roundtrip,rt,native:!q.slides[0].layers[0].flow,
+      rebound:view(rebound),short:view(short),roundtrip,rt,native:!!q.slides[0].layers[0].flow,
       raw:edited.slides[0].layers[0].children[0]}
   },sample)
   const {before,after,checks,rt}=result
@@ -124,6 +124,55 @@ async function positioning(page){
   assert.deepEqual(result.scaled[2],{x:232,y:77.5,w:36,h:40})
   ok('横向均分、居中、末端对齐、旋转外框、拉伸及嵌套缩放可组合，空间不足仍保留最小间距')
 }
+async function roundTrip(page){
+  const result=await page.evaluate(async p=>{
+    const a=Yingye
+    const frame=(q,id)=>a.inspectLayout(q).elements.find(item=>item.id===id).box
+    const blob=await a.exportPptx(p)
+    const zip=await JSZip.loadAsync(blob),path='ppt/slides/slide1.xml',source=await zip.file(path).async('text')
+    const restored=(await a.importPptx(blob)).project
+    const wider=a.patchElement(restored,0,'list',{w:550})
+    const updated=a.patchElement(restored,0,'title',{text:'补充一段\n标题'})
+    const check=async xml=>{
+      if(xml===source)throw Error('未写入测试改动')
+      zip.file(path,xml)
+      const file=await zip.generateAsync({type:'blob'})
+      const {project:q,warnings}=await a.importPptx(file)
+      const g=q.slides[0].layers[0]
+      const report=await a.auditRoundTrip(p,file)
+      return {flow:!!g.flow,x:frame(q,'title').x,text:g.children[0].text,reported:report.issues.some(issue=>issue.code==='GROUP_FLOW_CHANGED'),warnings}
+    }
+    const moved=await check(source.replace('<a:off x="190500"','<a:off x="304800"'))
+    const changed=await check(source.replace('<a:t>设计目标</a:t>','<a:t>改过的目标</a:t>'))
+    const missing=await check(source.replace(/ arrange="[^"]+"/,''))
+    const damaged=await check(source.replace(/ arrangeStamp="[^"]+"/,' arrangeStamp="unknown"'))
+    const g=p.slides[0].layers[0]
+    const row={id:'r',type:'group',x:80,y:120,w:960,h:360,flow:{direction:'row',gap:36,align:'center'},
+      children:[g,{id:'box',type:'rect',w:200,h:60}]}
+    p.slides[0].layers=[row]
+    const nested=(await a.importPptx(await a.exportPptx(p))).project
+    const nestedAudit=await a.auditRoundTrip(p)
+    row.viewW=row.w;row.viewH=row.h;row.w/=2;row.h/=2
+    const scaled=(await a.importPptx(await a.exportPptx(p))).project
+    return {edited:frame(updated,'notes').y,wide:frame(wider,'title').w,moved,changed,missing,damaged,
+      nested:a.inspectLayout(nested).elements.filter(l=>l.flow).map(l=>l.id),
+      scaled:a.inspectLayout(scaled).elements.filter(l=>l.flow).map(l=>l.flow.gap),
+      audit:nestedAudit.issues.filter(i=>i.code==='GROUP_FLOW_CHANGED')}
+  },sample)
+  assert.equal(result.edited,169)
+  assert.equal(result.wide,510)
+  for(const test of [result.moved,result.changed,result.missing,result.damaged]){
+    assert.ok(!test.flow&&test.reported,JSON.stringify(test))
+  }
+  assert.equal(result.moved.x,132)
+  assert.equal(result.changed.text,'改过的目标')
+  assert.ok(result.moved.warnings.some(v=>v.includes('自动排版')))
+  assert.deepEqual(result.nested,['r','list'])
+  assert.deepEqual(result.scaled,[18,7.5])
+  assert.deepEqual(result.audit,[])
+  ok('未改动的嵌套和缩放组合恢复自动排列，回读后改字与调宽仍会重排')
+  ok('直接修改原生文字或位置、移除标记、损坏校验信息时保留真实对象，回读检查有明确记录')
+}
 async function editor(page){
   page.setDefaultTimeout(5000)
   await page.evaluate(p=>{Yingye.preview(p);choose('list')},sample)
@@ -163,5 +212,6 @@ async function editor(page){
 withStudio(async page=>{
   await adaptive(page)
   await positioning(page)
+  await roundTrip(page)
   await editor(page)
 }).catch(e=>{console.error(e);process.exitCode=1})

@@ -93,3 +93,35 @@ async function recoverPictureFrame(shape,nv,b,src,cache){
     return result
   }catch{return b}
 }
+
+// A viewer uses the regular PowerPoint group. Retain just the numeric
+// layout rule, never data sources, hidden children or extra text. The stamp
+// covers group transforms and all visible descendants after finalization.
+const flowView=Symbol('flowView')
+async function markGroupFlow(shape,marker,g){
+  if(!globalThis.crypto?.subtle||!g.children.length)return
+  const info=JSON.stringify({v:1,rule:g.flow,...g[flowView]})
+  marker.setAttribute('arrange',info)
+  marker.setAttribute('arrangeStamp',await groupShapeDigest(shape,info))
+}
+async function recoverGroupFlow(shape,nv,group,assets){
+  const marker=nv.getElementsByTagNameNS(yyNS,'object')[0],info=attr(marker,'arrange')
+  if(!info||info.length>1024||!globalThis.crypto?.subtle||!group.children.length)return group
+  try{
+    if(attr(marker,'arrangeStamp')!==await groupShapeDigest(shape,info))return group
+    const {v,rule,autoW,autoH}=JSON.parse(info)
+    if(v!==1||!rule||typeof autoW!=='boolean'||typeof autoH!=='boolean')return group
+    const candidate={...group,flow:rule}
+    if(autoW&&Math.abs(group.viewW-group.w)<.001)delete candidate.viewW
+    if(autoH&&Math.abs(group.viewH-group.h)<.001)delete candidate.viewH
+    // Font substitution, quantization and unsupported objects can change
+    // a fresh layout even when all stored XML is intact. Prefer actual frames.
+    const [trial]=compileLayers([candidate],{assets})
+    if(!trial||trial.children.length!==group.children.length)return group
+    for(const [i,l] of trial.children.entries()){
+      const actual=group.children[i]
+      if(l.id!==actual.id||['x','y','w','h'].some(k=>Math.abs(l[k]-actual[k])>.01))return group
+    }
+    return candidate
+  }catch{return group}
+}

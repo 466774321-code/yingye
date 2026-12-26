@@ -131,6 +131,7 @@ async function auditContent(before,after,plan,add){
         if(Math.min(angle,21600000-angle)>1||!!l.flipH!==!!r.flipH||!!l.flipV!==!!r.flipV)
           report('TRANSFORM_CHANGED','回读旋转或翻转方向发生变化',id,'warning')
       }
+      if(l.flow&&!r.flow)report('GROUP_FLOW_CHANGED','回读保留实际位置，组合自动排版未恢复',id,'warning')
       if(l.type==='text'){
         totals.text++
         if(normal(l.text)!==normal(r.text)){

@@ -276,7 +276,12 @@ function nativeUnits(layers,k=1){
     if(l.type!=='group')return l
     const w=src.viewW||src.w,h=src.viewH||src.h
     const factor=l.h/h
-    return {...l,viewW:w*factor,viewH:l.h,children:nativeUnits(l.children,factor)}
+    const group={...l,viewW:w*factor,viewH:l.h,children:nativeUnits(l.children,factor)}
+    if(l.flow){
+      group.flow={...l.flow,gap:l.flow.gap*factor,padding:l.flow.padding*factor}
+      group[flowView]={autoW:src.viewW==null,autoH:src.viewH==null}
+    }
+    return group
   })
 }
 function insertChart(deck,slide,l,id){
@@ -564,9 +569,10 @@ async function finishNative(blob,p,pages,office,checkpoint){
       if(s.id)labelSchedule(extend(doc.documentElement,'page',s.id,mainP,'p'),layers)
       const keys=new Map(Array.from(ids,([id,number])=>[String(number),id]))
       const triggerIds=new Map((s.interactions||[]).map(a=>[a.on.sourceId,a.id]))
-      const paths=new Map(),pending=[],flows=[],textFrames=new Map(),pictures=new Map()
+      const paths=new Map(),pending=[],flows=[],textFrames=new Map(),pictures=new Map(),groups=new Map(),rules=[]
       walk(layers,l=>{
         if(l[pathSource])paths.set(l.id,l[pathSource])
+        if(l.flow&&l.type==='group')groups.set(l.id,l)
         if(l.type==='text')textFrames.set(l.id,l)
         if(['model3d','image','media'].includes(l.type))pictures.set(l.id,l)
       })
@@ -574,6 +580,7 @@ async function finishNative(blob,p,pages,office,checkpoint){
         const key=keys.get(nv.getAttribute('id'))
         if(!key)continue
         const marker=extend(nv,'object',key,mainA,'a')
+        if(groups.has(key))rules.push([nv.parentNode.parentNode,marker,groups.get(key)])
         if(pictures.has(key))flows.push(markPictureFrame(nv.parentNode.parentNode,marker,pictures.get(key),frameCache,converted))
         if(textFrames.has(key))flows.push(markTextFlow(nv.parentNode.parentNode,marker,textFrames.get(key)))
         if(triggerIds.has(key))marker.setAttribute('triggerId',triggerIds.get(key))
@@ -584,8 +591,10 @@ async function finishNative(blob,p,pages,office,checkpoint){
         const descriptor=JSON.stringify(encodePathText(source))
         if(!descriptor||descriptor.length>131072)continue
         marker.setAttribute('curve',descriptor)
-        marker.setAttribute('checksum',await pathShapeDigest(group,descriptor))
+        marker.setAttribute('checksum',await groupShapeDigest(group,descriptor))
       }
+      // Finalize inner rules before their parents capture the complete subtree.
+      for(const rule of rules.reverse())await markGroupFlow(...rule)
     }
     xml=xmlSerializer.serializeToString(doc)
     // Use a sibling reference from slides. Certain readers treat the

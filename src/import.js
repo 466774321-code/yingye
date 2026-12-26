@@ -446,7 +446,11 @@ async function importPptx(file){
           const curved=await restorePathText(shape,nv,b,children,assets)
           if(curved){result.push(curved);continue}
           for(const item of children){item.x-=num(xy,'x')*sx;item.y-=num(xy,'y')*sy}
-          result.push({...b,type:'group',children,viewW:num(xs,'cx')*sx||b.w,viewH:num(xs,'cy')*sy||b.h})
+          const group={...b,type:'group',children,viewW:num(xs,'cx')*sx||b.w,viewH:num(xs,'cy')*sy||b.h}
+          const recovered=await recoverGroupFlow(shape,nv,group,assets)
+          if(!recovered.flow&&attr(nv.getElementsByTagNameNS(yyNS,'object')[0],'arrange'))
+            warn(layerTitle(group)+' 自动排版未恢复，已保留文件中的实际位置')
+          result.push(recovered)
         }else if(tag==='pic'){
           const blip=desc(shape,'blip')
           const src=await embedded(rels.get(blip?.getAttributeNS(relNS,'embed'))?.file)

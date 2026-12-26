@@ -101,9 +101,9 @@ function encodePathText(l){
   const runs=l.runs?.map(r=>({length:r.text.length,...pathFields(r,runKeys)}))
   return {v:1,curve:pathFields(l.textPath,curveKeys),style:pathFields(l,pathStyleKeys),spaces,runs}
 }
-async function pathShapeDigest(group,descriptor){
-  // Refuse to collapse changed or reflowed children. Leave the outer
-  // offset, rotation, navigation and timing under PowerPoint's control.
+async function groupShapeDigest(group,descriptor){
+  // Bind reflow metadata to geometry and children. Ignore non-visual
+  // properties, including the marker where the digest itself lives.
   const parts=Array.from(group.children).filter(t=>t.localName!=='nvGrpSpPr')
   const xml=parts.map(t=>xmlSerializer.serializeToString(t)).join('')
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(descriptor+'\n'+xml))
@@ -116,7 +116,7 @@ async function restorePathText(group,nv,b,children,assets){
   if(children.some(c=>c.type!=='text'||c.animation||c.animations||c.morph||
     c.jump&&c.jump!==b.jump||c.href&&c.href!==b.href))return
   try{
-    if(attr(marker,'checksum')!==await pathShapeDigest(group,descriptor))return
+    if(attr(marker,'checksum')!==await groupShapeDigest(group,descriptor))return
     const data=JSON.parse(descriptor)
     if(data.v!==1||!Array.isArray(data.spaces))return
     let text=children.map(c=>c.text).join('')
