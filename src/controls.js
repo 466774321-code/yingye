@@ -455,10 +455,17 @@ function editLayer(t){
     return
   }
   if(t.type==='use'){
-    help('这是复用组件，修改组件定义会影响所有实例。')
+    help('组件 '+t.component+' · '+t.id)
+    const pos=row(ed,'numbers')
+    for(const [k,label] of [['x','X'],['y','Y'],['w','宽度'],['h','高度']]){
+      numeric(pos,label,t,k,byId(activePage.layers,t.id)?.[k]??0,(k==='w'||k==='h') ? .01 : undefined)
+    }
+    editLocalDesign(t)
+    action(ed,'编辑共享设计',editDesignDefaults,'full ghost')
     action(ed,'展开为独立组合',()=>mutate(()=>{
       const compiled=byId(activePage.layers,t.id)
-      Object.assign(t,editable(compiled));delete t.component
+      Object.assign(t,editable(compiled))
+      walk([t],l=>{delete l.component;delete l.style;delete l.overrides})
     }),'full ghost')
     return
   }
@@ -579,7 +586,9 @@ function editPage(s){
     const actions=row()
     action(actions,s.master===false?'显示母版':'隐藏母版',()=>mutate(()=>s.master=s.master===false))
     action(actions,'编辑母版',()=>editMaster())
+    if(s.master!==false)editLocalDesign()
   }
+  if(project.components||project.design?.styles||project.design?.tokens)action(ed,'编辑共享设计',editDesignDefaults,'full ghost')
   if(s.type==='canvas'){
     colorControl(ed,'画布背景',s,'bg','#FFFFFF')
     field(ed,'页面名称','text',s.title,v=>s.title=v,{placeholder:'未命名页面'})

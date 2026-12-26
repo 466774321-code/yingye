@@ -77,34 +77,14 @@ function autoPage(s,i,theme){
   return {layers,bg:result.bg,type,issues:result.issues}
 }
 const modes=['balanced','edit','visual']
-function resolveDesign(layers,p,prefix='',stack=[]){
-  return layers.map((raw,index)=>{
-    let l=raw
-    if(l.type==='use'){
-      const k=l.component
-      if(!Object.hasOwn(p.components||{},k)) throw Error('找不到组件 '+k)
-      if(stack.includes(k)||stack.length>20) throw Error('组件循环引用')
-      const c=p.components[k]
-      l={type:'group',name:k,viewW:c.w,viewH:c.h,...l,children:c.layers}
-      l.type='group'
-      l.children=resolveDesign(l.children,p,(prefix+(l.id||index))+'/',stack.concat(k))
-    }else if(l.type==='group') l={...l,children:resolveDesign(l.children,p,prefix,stack)}
-    const merged={...(Object.hasOwn(p.design?.styles||{},l.style)?p.design.styles[l.style]:{}),...l}
-    if(prefix) for(const key of ['id','from','to']) if(merged[key]) merged[key]=prefix+merged[key]
-    for(const [key,value] of Object.entries(merged)){
-      if(!['text','name','id','jump','href','src','pictureFill','d','formula','html','css','javascript','poster'].includes(key)&&typeof value==='string'&&value.startsWith('$')&&Object.hasOwn(p.design?.tokens||{},value.slice(1))) merged[key]=p.design.tokens[value.slice(1)]
-    }
-    return merged
-  })
-}
 function layout(s,i,p=project){
   try{
     const raw=s.type==='html'?webLayout(s,p):s.type==='canvas'?s:autoPage(s,i,p.theme||'pine')
     if(s.type==='html'&&(!p.master||s.master===false)) return withInteractions(raw,s,p)
-    const base=p.master&&s.master!==false?resolveDesign(p.master,p,'master/').map(l=>({...l,locked:true,master:true})):[]
+    const base=p.master&&s.master!==false?resolveDesign(p.master,p,'master/',{overrides:s.masterOverrides}).map(l=>({...l,locked:true,master:true})):[]
     const own=s.type==='html'?raw.layers.map(editable):raw.layers
     const layers=base.concat(p.components||p.design?resolveDesign(own,p):own)
-    const bg=raw.bg??p.design?.tokens?.paper??'#FFFFFF'
+    const bg=designToken(p,raw.bg??p.design?.tokens?.paper??'#FFFFFF')
     const result=canvasLayout({type:raw.type,bg,layers},p)
     if(raw.sources)result.sources=raw.sources
     if(raw.issues) result.issues.push(...raw.issues)
@@ -116,6 +96,7 @@ function inspect(p){
   if(!p||!Object.hasOwn(styles,p.theme??'pine')||!Array.isArray(p.slides)||!p.slides.length||typeof p.name!=='string'||!p.name.trim()) throw Error('请检查 name、theme 和 slides')
   if(!modes.includes(p.mode??'balanced')) throw Error('导出模式无效')
   if(p.fonts&&(!Array.isArray(p.fonts)||p.fonts.some(f=>!validFont(f.name)||!/^data:[^,]+;base64,[a-zA-Z0-9+/=]+$/.test(f.data)))) throw Error('项目字体格式有误')
+  try{checkDesignGraph(p)}catch(e){return [e.message]}
   const ids=new Set()
   return p.slides.flatMap((s,i)=>{
     const prefix='第 '+(i+1)+' 页 '
@@ -130,6 +111,12 @@ function inspect(p){
     if(s.id!=null){
       if(typeof s.id!=='string'||!s.id||ids.has(s.id))return [prefix+'页面 ID 无效或重复']
       ids.add(s.id)
+    }
+    if(s.masterOverrides!==undefined){
+      try{
+        designMap(s.masterOverrides,'本页母版覆盖')
+        if(s.master===false||!p.master)resolveDesign(p.master||[],p,'master/',{overrides:s.masterOverrides})
+      }catch(e){return [prefix+e.message]}
     }
     const page=layout(s,i,p),issues=[...page.issues]
     walk(page.layers,l=>{
@@ -201,8 +188,8 @@ async function appendProject(base,extra){
   function remapLayer(layer){
     if(layer.jump)layer.jump=remap.get(layer.jump)??layer.jump
     for(const k of ['src','pictureFill','poster'])if(aliases.has(layer[k]))layer[k]=aliases.get(layer[k])
-    delete layer.style
   }
+  const design=appendDesign(next,incoming,remapLayer)
   function updateWeb(s){
     const template=document.createElement('template')
     template.innerHTML=s.html
@@ -219,12 +206,16 @@ async function appendProject(base,extra){
     if(s.type==='html'&&!includeMaster)updateWeb(s)
     else{
       if(s.type==='canvas'){
-        const master=includeMaster?resolveDesign(incoming.master,incoming,'master/').map(l=>({...l,locked:true})):[]
-        s.layers=master.concat(resolveDesign(s.layers,incoming))
-        s.bg??=incoming.design?.tokens?.paper??'#FFFFFF'
-      }else s=asCanvas(s,i,incoming)
-      walk(s.layers,remapLayer)
+        const master=includeMaster?design.shared(s):[]
+        s.layers=master.concat(s.layers)
+        s.bg=design.background(s.bg)
+        walk(s.layers,design.rename)
+      }else{
+        s=asCanvas(s,i,incoming)
+        walk(s.layers,l=>{remapLayer(l);delete l.style})
+      }
     }
+    delete s.masterOverrides
     s.master=false
     s.id=remap.get(s.id)
     next.slides.push(s)

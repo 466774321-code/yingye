@@ -70,7 +70,16 @@ function movePage(delta){
 }
 function newLayers(layers,refs=new Map()){
   const out=copyTree(layers)
-  walk(out,l=>{const id=uid();refs.set(l.id,id);l.id=id;delete l.morph})
+  walk(out,l=>{
+    const id=uid()
+    if(l.type==='use'){
+      const expanded=byId(activePage.layers,l.id)
+      if(expanded)walk(expanded.children,c=>{
+        if(c.id.startsWith(l.id+'/'))refs.set(c.id,id+c.id.slice(l.id.length))
+      })
+    }
+    refs.set(l.id,id);l.id=id;delete l.morph
+  })
   walk(out,l=>{if(l.from) l.from=refs.get(l.from);if(l.to) l.to=refs.get(l.to)})
   return out
 }

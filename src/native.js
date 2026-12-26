@@ -478,7 +478,7 @@ async function finishNative(blob,p,pages,office){
     const group='<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
     xml=xml.replace(/<p:spTree>[\s\S]*?<\/p:spTree>/,()=>'<p:spTree>'+group+content+'</p:spTree>')
     if(!page.master){
-      if(p.slides[i].master===false) xml=xml.replace('<p:sld ','<p:sld showMasterSp="0" ')
+      if(p.slides[i].master===false||hasMasterOverrides(p.slides[i])) xml=xml.replace('<p:sld ','<p:sld showMasterSp="0" ')
       xml=xml.replace('</p:sld>',()=>transitionXML(p.slides[i])+timingXML(layers,ids,p.slides[i].interactions)+'</p:sld>')
     }
     const doc=xmlDoc(xml)
@@ -578,7 +578,7 @@ async function exportDeck(input,options={}){
   const plan=enforceDelivery(p,office?'officeBundle':'pptx',options)
   const deck=new PptxGenJS()
   deck.layout='LAYOUT_WIDE';deck.author='映页';deck.title=p.name
-  deck.theme={headFontFace:p.design?.tokens?.headingFont||font,bodyFontFace:p.design?.tokens?.bodyFont||font,lang:'zh-CN'}
+  deck.theme={headFontFace:designToken(p,p.design?.tokens?.headingFont)||font,bodyFontFace:designToken(p,p.design?.tokens?.bodyFont)||font,lang:'zh-CN'}
   const pages=[]
   let masterPage
   if(p.master?.length){
@@ -594,7 +594,7 @@ async function exportDeck(input,options={}){
   }
   for(const [i,s] of p.slides.entries()){
     const page=layout(s,i,p),slide=deck.addSlide()
-    const own=masterPage&&s.master!==false?page.layers.filter(l=>!l.master):page.layers
+    const own=masterPage&&s.master!==false&&!hasMasterOverrides(s)?page.layers.filter(l=>!l.master):page.layers
     if(office)walk(own,(l,parent)=>{
       if(l.type==='webview'&&(parent||l.matrix||l.rotate||l.flipH||l.flipV))throw Error('第 '+(i+1)+' 页「'+layerTitle(l)+'」请先移出组合并还原旋转、翻转或矩阵变换，再导出 PowerPoint 加载项包')
     })
@@ -626,7 +626,7 @@ async function normalizeParts(zip,p){
     const scheme=desc(theme,'clrScheme')
     if(p.design.name) scheme.setAttribute('name',p.design.name)
     for(const token of scheme.children){
-      const hex=p.design.tokens[token.localName]
+      const hex=designToken(p,p.design.tokens[token.localName])
       if(isColor(hex)){
         const color=theme.createElementNS(mainA,'a:srgbClr')
         color.setAttribute('val',hex.slice(1).toUpperCase())

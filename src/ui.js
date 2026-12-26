@@ -172,7 +172,7 @@ function numeric(parent,title,t,key,value,min,max){
 function colorControl(parent,label,t,key,initial){
   const box=row(parent,'mini')
   node('span',box,label)
-  const f=field(box,'','color',t[key]||initial,v=>t[key]=v)
+  const f=field(box,'','color',designToken(project,t[key])||initial,v=>t[key]=v)
   f.setAttribute('aria-label',label)
   return f
 }

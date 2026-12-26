@@ -19,6 +19,7 @@ async function release(){
     'tests/recording.cjs',
     'tests/web-layout.cjs',
     'tests/roundtrip.cjs',
+    'tests/design.cjs',
     'tests/clip.mp4','tests/openxml/Program.cs','tests/openxml/Validate.csproj'
   ]
   const folders={src:/\.(js|html|css)$/,scripts:/\.(cjs|cmd|ps1)$/,assets:/\.(jpg|png|glb|xml)$/}

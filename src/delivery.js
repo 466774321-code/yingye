@@ -260,7 +260,7 @@ async function verifyExport(artifact,{plan,evidence}={}){
     const fail=reason=>errors.push('第 '+(index+1)+' 页 '+reason)
     if(s?.slideId&&s.slideId!==slideId)fail('页面 ID 与预检不一致')
     const {byShape,byKey,objects}=await inspectShapes(page,rels,fail)
-    const master=s?.objects.some(o=>o.master)?await pageMaster(page,rels,fail):null
+    const master=attr(page.documentElement,'showMasterSp')!=='0'&&s?.objects.some(o=>o.master)?await pageMaster(page,rels,fail):null
     const triggers=[],times=new Set()
     for(const t of page.getElementsByTagNameNS(mainP,'cTn')){
       const id=attr(t,'id')

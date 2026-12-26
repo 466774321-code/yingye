@@ -106,6 +106,9 @@ label>*{font-size:13px;color:var(--ink)}
 .stat{font-size:34px;font-weight:650;letter-spacing:-1px;color:var(--accent);margin:8px 0}
 .code,#json{font:12px/1.65 ui-monospace,Consolas,monospace;white-space:pre;tab-size:2}
 #editor .code{height:254px}
+#editor details.localDesign{border-block:1px solid var(--line);margin:12px 0;padding:10px 0}
+#editor .localDesign summary{cursor:pointer;font-weight:600}
+#editor .localDesign button.full{display:block;text-align:center}
 .grow{flex:1}
 dialog{width:min(680px,95vw);max-height:95dvh;box-shadow:0 24px 80px #16193230;padding:24px;border:1px solid var(--line);border-radius:16px;color:var(--ink)}
 dialog::backdrop{background:#10152a54;backdrop-filter:blur(3px)}

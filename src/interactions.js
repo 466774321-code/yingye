@@ -95,7 +95,12 @@ function copiedInteractions(actions,remap){
 }
 function usedInInteraction(s,layers,deep=true){
   const ids=new Set()
-  if(deep)walk(layers,l=>ids.add(l.id))
+  if(deep)walk(layers,l=>{
+    ids.add(l.id)
+    if(l.type==='use')for(const a of s.interactions||[])for(const key of actionIds(a)){
+      if(key.startsWith(l.id+'/'))ids.add(key)
+    }
+  })
   else for(const l of layers)ids.add(l.id)
   return s.interactions?.some(a=>actionIds(a).some(id=>ids.has(id)))
 }

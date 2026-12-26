@@ -385,6 +385,50 @@ AI 应从 `inspect.json` 原样复制 `baseRevision` 和页面、对象的标识
 - 检查报告按末级对象计数。原生图片可替换、移动和重新裁剪，图片内部的像素无法单独编辑。原始文件会随裁剪图嵌入，请预先移除不希望他人恢复的内容。GLB 另附静态预览，浏览器旋转需要 WebGL。公式只支持分式、根式、上下标和部分希腊字母等常用语法。
 - 字体优先用播放电脑已有的字体。可载入 TTF、OTF、WOFF 和 WOFF2 预览。检查面板可为通过嵌入标记检查的静态 TTF 或 OTF 勾选嵌入，采用[字体部件](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/ea097c57-5794-4624-b08e-017b47051b1d)及 [EOT](https://www.w3.org/submissions/EOT/) 格式保存完整文件。工程 JSON 包含导入字体，请自行确认分享授权。字体替换、播放器版本与渲染差异会影响文字位置、渐变、动效和模型显示，正式放映前请在目标设备检查。
 
+## 组件与母版
+
+将下面的 JSON 导入「AI 设计」，选中左侧卡片，在「设计 → 只改这个实例」中改文案。点「编辑共享设计」修改 `brand` 的值，观察两张卡同时换色。取消选择后可在页面设置里修改本页母版。
+
+~~~json
+{
+  "name": "共用卡片",
+  "design": {
+    "tokens": {"brand":"#004DCE", "ink":"$brand"},
+    "styles": {"base":{"color":"$ink","size":38}, "headline":{"extends":"base","bold":true}}
+  },
+  "master": [{"id":"footer","type":"text","x":64,"y":646,"w":520,"h":48,"text":"团队周报","size":20}],
+  "components": {
+    "card": {"w":500,"h":220,"layers":[
+      {"id":"plate","type":"rect","x":0,"y":0,"w":500,"h":220,"color":"#EEF4FF","radius":22},
+      {"id":"title","type":"text","x":40,"y":80,"w":420,"h":66,"text":"共享标题","style":"headline"}
+    ]}
+  },
+  "slides":[{"id":"intro","type":"canvas","layers":[
+    {"id":"left","type":"use","component":"card","x":92,"y":210,"w":500,"h":220,"overrides":{"title":{"text":"第一张卡"}}},
+    {"id":"right","type":"use","component":"card","x":688,"y":210,"w":500,"h":220}
+  ],"masterOverrides":{"footer":{"text":"本期速览"}}}]
+}
+~~~
+
+~~~js
+const p = Yingye.getProject()
+const next = Yingye.updateDesign(p, {
+  tokens: {brand: '#BC4612'},
+  styles: {base: {size: 42}},
+  instances: [{slideId: 'intro', objectId: 'right', overrides: {title: {text: '第二张卡'}}}],
+  masters: [{slideId: 'intro', overrides: {footer: {text: null}}}]
+})
+const title = Yingye.inspectDesign(next).slides[0].objects.find(o => o.objectId === 'right/title')
+console.log(title.fields.color, title.fields.text)
+Yingye.preview(next)
+~~~
+
+- 可用 `$名称` 引用设计变量，样式可用 `extends` 继承。优先级从低到高为父样式、当前样式、组件定义、内层实例、外层实例、本页母版覆盖。文案和链接等原样保存。实例引用组件时省略宽高会采用组件尺寸。
+- 要修改实例内部的文字，请在定义中写明稳定 ID。普通组合沿用同一个 ID 范围，嵌套组件每层追加一个实例 ID。例如 `left` 内有 `tag` 组件，其标题的覆盖键为 `tag/title`，在输出对象报告中的完整 ID 为 `left/tag/title`。
+- `updateDesign` 返回独立工程。变量按名称、样式和局部覆盖按字段合并。传 `components: {card: 完整定义}` 或 `master: 图层数组` 可整体替换对应定义。修改中的 `null` 表示删除该值，`overrides: null` 恢复整个实例。错误引用、循环、无效尺寸和越权修改会取消整批更新。
+- 局部覆盖限于纯文字、字号、字体、颜色、位置、尺寸、透明度、描边、渐变等展示属性。不能借此改对象 ID、类型、富文本正文、代码、素材来源和动作。设计面板只保存实际改动的字段。
+- 追加工程时自动给同名组件、样式和变量改名，追加的自由画布保留可复用实例。其母版转为锁定的页内对象。导出 PPTX 时有局部覆盖的母版会在对应页展开，其他符合要求的页面继续共用母版。要保留设计继承和源定义，请保存工程 JSON。
+
 ## 浏览器接口
 
 在离线页面上下文中通过 window.Yingye 调用。下面的脚本使用内置「矢量与动效」第一页。
