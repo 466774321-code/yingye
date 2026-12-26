@@ -200,4 +200,39 @@ async function clippedPhotos(page){
   assert.equal(await page.evaluate(()=>slideNow().layers[0].clipRadii[0][0]),24)
   ok('编辑器按组合内部坐标建立椭圆和分角裁剪，支持撤销')
 }
-withStudio(async page=>{await vectors(page);await typography(page);await decomposition(page);await clippedPhotos(page)}).catch(e=>{console.error(e);process.exitCode=1})
+async function canvasHits(page){
+  const info=await page.evaluate(async()=>{
+    const p={name:'取景与选中',slides:[
+      {type:'canvas',id:'source',advanceOnClick:false,layers:[
+        {type:'text',id:'behind',x:0,y:0,w:840,h:550,text:'双击这里修改文字'},
+        {type:'group',id:'outer',x:100,y:100,w:200,h:200,clip:true,radius:100,flipH:true,children:[
+          {type:'group',id:'inner',x:-20,y:0,w:260,h:170,clip:true,children:[
+            {type:'image',id:'lake',src:'lake',x:-180,y:-110,w:710,h:520,jump:'dest'}
+          ]}
+        ]},
+        {type:'image',id:'film',src:'lake',fit:'contain',x:500,y:40,w:320,h:480,jump:'dest'},
+        {type:'group',id:'locked',x:870,y:66,w:300,h:100,locked:true,children:[
+          {id:'label',type:'text',x:0,y:0,w:200,h:40,text:'锁定组合',jump:'dest'}
+        ]}
+      ]},{id:'dest',type:'canvas',layers:[]}
+    ]}
+    Yingye.preview(p)
+    await readyImages(activePage.layers)
+    const cases=[[105,105],[202,206],[190,285],[470,100],[630,76],[642,290],[951,75]]
+    const ids=cases.map(([x,y])=>hitTest({x,y},true)??null)
+    await present(0)
+    const r=screenCanvas.getBoundingClientRect()
+    const clicks=cases.map(([x,y])=>actionUnder({clientX:r.x+x*r.width/W,clientY:r.y+y*r.height/H})?.id??null)
+    viewer.close()
+    return {ids,clicks}
+  })
+  assert.deepEqual(info.ids,['behind','lake','behind','behind','behind','film',null])
+  assert.deepEqual(info.clicks,[null,'lake',null,null,null,'film','label'])
+  const r=await page.locator('#stage').boundingBox()
+  await page.mouse.dblclick(r.x+105*r.width/1280,r.y+105*r.height/720)
+  assert.equal(await page.inputValue('#inlineEdit'),'双击这里修改文字')
+  assert.equal(await page.isVisible('#inlineEdit'),true)
+  await page.keyboard.press('Escape')
+  ok('嵌套裁剪、翻转与适应框留白不遮挡下层编辑，锁定组合的子项只在放映时可点击')
+}
+withStudio(async page=>{await vectors(page);await typography(page);await decomposition(page);await clippedPhotos(page);await canvasHits(page)}).catch(e=>{console.error(e);process.exitCode=1})

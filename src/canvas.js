@@ -82,6 +82,48 @@ function geometry(l){
   else p.roundRect(0,0,w,h,Math.min(l.radius||0,w/2,h/2))
   return p
 }
+// Resolve the same nested masks before walking back to front in either
+// editor or presentation view. A locked group only shields editor actions.
+function projectedPath(points){
+  const path=new Path2D()
+  for(const p of points)path.lineTo(p.x,p.y)
+  path.closePath()
+  return path
+}
+function excludedAt(nodes,x,y,editing=false){
+  const hidden=new Set()
+  for(const {layer:l,parentId,matrix} of nodes){
+    if(!l.opacity||hidden.has(parentId)||editing&&l.locked){hidden.add(l.id);continue}
+    if(l.reveal==null&&!l.clip)continue
+    if(matrix.is2D){
+      const point=transformPoint(matrix.inverse(),x,y)
+      const [a,b,w,h]=wipeBounds(l.w,l.h,l.reveal??1,l.revealFrom)
+      if(!w||!h||point.x<a||point.x>a+w||point.y<b||point.y>b+h||l.clip&&!ctx.isPointInPath(geometry(l),point.x,point.y))hidden.add(l.id)
+    }else{
+      const mask=frameClip(l,matrix,null,l.clip?hitOutline(l):null)
+      if(mask&&!ctx.isPointInPath(projectedPath(mask),x,y))hidden.add(l.id)
+    }
+  }
+  return hidden
+}
+function layerHit(l,matrix,x,y,editing=false,images){
+  let img
+  if(l.type==='image'&&l.fit==='contain'&&!l.crop){
+    const cached=images?.get(l.resolved)||imagePool.get(l.resolved)?.img
+    if(cached?.naturalWidth)img=cached
+  }
+  if(!matrix.is2D)return ctx.isPointInPath(projectedPath(projectedHit(hitOutline(l,img),matrix)),x,y)
+  const point=transformPoint(matrix.inverse(),x,y)
+  if(img){
+    const g=imageGeometry(l,img)
+    point.x-=g.dx;point.y-=g.dy
+    if(point.x<0||point.x>g.dw||point.y<0||point.y>g.dh)return false
+    l={...l,w:g.dw,h:g.dh}
+  }
+  const path=geometry(l)
+  ctx.lineWidth=Math.max(editing?9:5,l.stroke?.width||0)
+  return (!editing||l.type!=='line'&&l.fillOpacity!==0)&&ctx.isPointInPath(path,point.x,point.y)||ctx.isPointInStroke(path,point.x,point.y)
+}
 function drawStroke(c,l,path){
   const s=l.stroke
   if(!s?.width) return

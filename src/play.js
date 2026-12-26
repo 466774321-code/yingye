@@ -162,27 +162,10 @@ function actionUnder(e){
   if(!state||state.transitioning||!state.hasModel&&!state.hasMedia&&!state.hasReferences&&!state.links.size&&!state.triggers.sources.size)return
   const b=screenCanvas.getBoundingClientRect()
   const x=(e.clientX-b.left)*W/b.width,y=(e.clientY-b.top)*H/b.height
-  const hidden=new Set(),nodes=nodesOf({layers:state.frameLayers})
-  for(const {layer:l,parentId,matrix} of nodes){
-    if(!l.opacity||hidden.has(parentId)){hidden.add(l.id);continue}
-    if(matrix.is2D&&(l.reveal!=null||l.clip)){
-      const point=transformPoint(matrix.inverse(),x,y)
-      const [a,b,w,h]=wipeBounds(l.w,l.h,l.reveal??1,l.revealFrom)
-      if(!w||!h||point.x<a||point.x>a+w||point.y<b||point.y>b+h||l.clip&&!ctx.isPointInPath(geometry(l),point.x,point.y))hidden.add(l.id)
-    }
-  }
-  for(const {layer:l,matrix,corners} of nodes.reverse()){
+  const nodes=nodesOf({layers:state.frameLayers}),hidden=excludedAt(nodes,x,y)
+  for(const {layer:l,matrix} of nodes.reverse()){
     if(hidden.has(l.id)||!l.jump&&!l.href&&!state.triggers.sources.has(l.id)&&l.type!=='media'&&l.type!=='model3d')continue
-    if(matrix.is2D){
-      const point=transformPoint(matrix.inverse(),x,y)
-      const path=geometry(l)
-      ctx.lineWidth=Math.max(5,l.stroke?.width||0)
-      if(ctx.isPointInPath(path,point.x,point.y)||ctx.isPointInStroke(path,point.x,point.y))return l
-    }else{
-      const path=new Path2D()
-      corners.forEach(p=>path.lineTo(p.x,p.y));path.closePath()
-      if(ctx.isPointInPath(path,x,y))return l
-    }
+    if(layerHit(l,matrix,x,y,false,state.images))return l
   }
 }
 function followSlide(id){

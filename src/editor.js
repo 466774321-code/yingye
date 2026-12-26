@@ -344,17 +344,11 @@ function stagePos(e){
   return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}
 }
 function hitTest(pt,deep){
-  const nodes=nodesOf(activePage)
-  for(const n of nodes.reverse()){
-    const l=n.layer
-    if(!deep&&n.parentId||l.locked||!layerRef(l.id)) continue
-    const b=n.box
-    if(pt.x<b.x-4||pt.y<b.y-4||pt.x>b.x+b.w+4||pt.y>b.y+b.h+4) continue
-    if(!n.matrix.is2D) return l.id
-    const p=transformPoint(n.matrix.inverse(),pt.x,pt.y)
-    const path=geometry(l)
-    ctx.lineWidth=Math.max(9,l.stroke?.width||0)
-    if(((l.type!=='line'&&l.fillOpacity!==0)&&ctx.isPointInPath(path,p.x,p.y))||ctx.isPointInStroke(path,p.x,p.y)) return l.id
+  const nodes=nodesOf(activePage),hidden=excludedAt(nodes,pt.x,pt.y,true)
+  for(const {layer:l,parentId,box:b,matrix} of nodes.reverse()){
+    if(hidden.has(l.id)||(!deep?parentId:l.type==='group'&&!l.component))continue
+    if(pt.x<b.x-4||pt.y<b.y-4||pt.x>b.x+b.w+4||pt.y>b.y+b.h+4)continue
+    if(layerRef(l.id)&&layerHit(l,matrix,pt.x,pt.y,true))return l.id
   }
 }
 function pointerDown(e){
