@@ -108,6 +108,11 @@ function layerRef(id,list=slideNow().layers,parent=null){
   }
 }
 function selectedRefs(){return chosen.map(id=>layerRef(id)).filter(Boolean)}
+function flowOwner(ref){
+  if(!ref?.parent)return
+  const parent=byId(activePage.layers,ref.parent.id)
+  if(parent?.flow)return parent
+}
 function choose(id,extend=false){
   const ref=layerRef(id)
   const prev=layerRef(chosen[0])
@@ -124,8 +129,10 @@ function shiftLayer(delta){
   const ref=layerRef(chosen[0])
   if(!ref||ref.l.locked) return
   const idx=ref.list.indexOf(ref.l)
-  if(!ref.list[idx+delta]) return
-  mutate(()=>{ref.list.splice(idx,1);ref.list.splice(idx+delta,0,ref.l)})
+  let dest=idx+delta
+  if(flowOwner(ref))while(ref.list[dest]?.hidden)dest+=delta
+  if(!ref.list[dest]) return
+  mutate(()=>{ref.list.splice(idx,1);ref.list.splice(dest,0,ref.l)})
 }
 function removeLayers(){
   const refs=selectedRefs().filter(r=>!r.l.locked)
@@ -145,7 +152,11 @@ function duplicateLayers(){
   const layers=newLayers(refs[0].list.filter(l=>chosen.includes(l.id)),remap)
   refreshMotionCopies(layers,remap)
   const actions=copiedInteractions(slideNow().interactions,remap)
-  for(const l of layers){l.x+=16;l.y+=16;l.locked=false}
+  const managed=flowOwner(refs[0])
+  for(const l of layers){
+    if(!managed){l.x+=16;l.y+=16}
+    l.locked=false
+  }
   const draft=copyTree(slideNow())
   const parent=refs[0].parent?byId(draft.layers,refs[0].parent.id).children:draft.layers
   parent.push(...layers)
@@ -161,6 +172,7 @@ function duplicateLayers(){
 function groupSelection(){
   const refs=selectedRefs()
   if(refs.length<2||refs.some(r=>r.l.locked)) return
+  if(flowOwner(refs[0]))return notify('请先将上层组合切回自由定位')
   const list=refs[0].list
   const layers=list.filter(t=>chosen.includes(t.id))
   const b=bounds(layers.flatMap(l=>boxCorners(l)))
@@ -175,10 +187,14 @@ function groupSelection(){
 function ungroupSelection(){
   const ref=layerRef(chosen[0])
   if(!ref||ref.l.type!=='group'||ref.l.locked) return
+  if(flowOwner(ref))return notify('请先将上层组合切回自由定位')
   const {l:g,list}=ref
   if(usedInInteraction(slideNow(),[g],false))return notify('请先移除此组合上的对象交互')
-  const m=childrenMatrix(g)
-  const layers=g.children.map(raw=>{
+  const compiled=byId(activePage.layers,g.id)
+  const fixed=compiled?.flow?copyTree(g):g
+  if(compiled?.flow)freezeFlow(fixed,compiled)
+  const m=childrenMatrix(compiled||g)
+  const layers=fixed.children.map(raw=>{
     const l=copyTree(raw)
     const product=m.multiply(localMatrix(l)).translate(l.w/2,l.h/2)
     product.e-=l.w/2;product.f-=l.h/2
@@ -190,6 +206,7 @@ function ungroupSelection(){
   mutate(()=>{list.splice(list.indexOf(g),1,...layers);chosen=layers.map(l=>l.id)})
 }
 function alignSelection(axis){
+  if(flowOwner(layerRef(chosen[0])))return notify('请在上层组合中选择对齐方式')
   const items=selectedRefs().filter(r=>!r.l.locked).map(r=>r.l)
   if(!items.length) return
   const b=items.length>1?bounds(items.flatMap(l=>boxCorners(l))):{x:0,y:0,w:W,h:H}
@@ -242,8 +259,9 @@ function markSelection(){
     const stroke=l.locked?'#ff974e':'#6855ff'
     path('polygon',{points:corners.map(p=>p.x+','+p.y).join(' '),fill:'none',stroke,'stroke-width':1.5*k})
     if(l.locked||chosen.length>1) continue
+    const managed=flowOwner(layerRef(id))
     const edge=corners[2]
-    path('rect',{x:edge.x-k*5,y:edge.y-k*5,width:k*10,height:k*10,fill:'white',rx:2*k,stroke,'stroke-width':1.8*k})
+    if(!managed)path('rect',{x:edge.x-k*5,y:edge.y-k*5,width:k*10,height:k*10,fill:'white',rx:2*k,stroke,'stroke-width':1.8*k})
     const handle=rotatePoint(corners,k)
     path('line',{...handle,stroke,'stroke-width':1.2*k})
     path('circle',{cx:handle.x2,cy:handle.y2,r:k*5,fill:'white',stroke,'stroke-width':1.5*k})
@@ -297,7 +315,7 @@ function pointerDown(e){
   let mode='move',handle
   if(info&&!info.layer.locked){
     const br=info.corners[2],rot=rotatePoint(info.corners,k)
-    if(Math.hypot(p.x-br.x,p.y-br.y)<10*k) mode='resize'
+    if(!flowOwner(layerRef(info.layer.id))&&Math.hypot(p.x-br.x,p.y-br.y)<10*k) mode='resize'
     if(Math.hypot(p.x-rot.x2,p.y-rot.y2)<10*k) mode='rotate'
     handle=motionHandles(info)?.points.find(v=>Math.hypot(p.x-v.x,p.y-v.y)<10*k)
     if(handle) mode='motion'
@@ -310,9 +328,11 @@ function pointerDown(e){
   const refs=selectedRefs().filter(r=>!r.l.locked)
   if(!refs.length) return
   const parent=refs[0].parent
+  const managed=flowOwner(refs[0])
+  if(managed&&(mode==='move'||mode==='resize'))return
   const parentInverse=parent?childrenSpace(parent.id).inverse():new DOMMatrix()
   const origin=transformPoint(parentInverse,p.x,p.y)
-  const starts=refs.map(r=>({...r.l}))
+  const starts=refs.map(r=>({...r.l,...(managed?byId(managed.children,r.l.id):null)}))
   gesture={origin,starts,refs,parentInverse,mode,handle,drag:false}
   $('stage').setPointerCapture(e.pointerId)
   e.preventDefault()
@@ -361,7 +381,7 @@ function pointerMove(e){
       const angle=(a.rotate||0)*Math.PI/180,cs=Math.cos(angle),sn=Math.sin(angle)
       const dw=(dx*cs+dy*sn)*(a.flipH?-1:1),dh=(dy*cs-dx*sn)*(a.flipV?-1:1)
       const ratio=Math.max(.01,Math.max((a.w+dw)/a.w,(a.h+dh)/a.h))
-      if(l.type==='group'){l.viewW??=a.w;l.viewH??=a.h}
+      if(l.type==='group'&&!l.flow){l.viewW??=a.w;l.viewH??=a.h}
       l.w=Math.max(1,Math.round(e.shiftKey?a.w*ratio:a.w+dw))
       l.h=Math.max(1,Math.round(e.shiftKey?a.h*ratio:a.h+dh))
       const u=(l.w-a.w)*(a.flipH?-1:1),v=(l.h-a.h)*(a.flipV?-1:1)
@@ -410,6 +430,12 @@ function inlineText(e){
 function nudge(dx,dy){
   const refs=selectedRefs().filter(r=>!r.l.locked)
   if(!refs.length) return
+  const owner=flowOwner(refs[0])
+  if(owner){
+    const delta=owner.flow.direction==='row'?dx:dy
+    if(delta&&refs.length===1)shiftLayer(Math.sign(delta))
+    return
+  }
   remember('nudge'+chosen.join())
   for(const {l} of refs){l.x+=dx;l.y+=dy}
   refresh()

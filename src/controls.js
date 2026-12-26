@@ -462,17 +462,88 @@ function editClip(t){
     }
   }
 }
+function editFlow(t){
+  const layer=byId(activePage.layers,t.id),f=layer?.flow||t.flow
+  function set(patch){
+    const raw=typeof t.flow==='object'&&t.flow?t.flow:f
+    t.flow={...raw,...patch}
+  }
+  field(ed,'组合排版','select',f?.direction??'none',v=>{
+    if(v==='none')return freezeFlow(t,byId(activePage.layers,t.id))
+    if(!f){
+      if(t.viewW===t.w)delete t.viewW
+      if(t.viewH===t.h)delete t.viewH
+    }
+    set({direction:v})
+  },{values:{none:'自由定位',column:'纵向自动排列',row:'横向自动排列'},rebuild:true}).id='groupFlow'
+  if(!f)return
+  const grid=row(ed,'numbers')
+  for(const [key,label] of [['gap','间距'],['padding','内边距']]){
+    const max=key==='gap'?20000:Math.max(0,Math.min(layer?.viewW||t.w,layer?.viewH||t.h)/2-.01)
+    field(grid,label,'number',f[key]??flowDefaults[key],v=>set({[key]:v}),{min:0,max,step:'any'}).id='flow-'+key
+  }
+  field(grid,'排列方式','select',f.justify??'start',v=>set({justify:v}),{values:flowJustify}).id='flow-justify'
+  field(grid,'交叉对齐','select',f.align??'start',v=>set({align:v}),{values:flowAlign,rebuild:true}).id='flow-align'
+  if(f.direction!=='row'||f.align!=='stretch')field(ed,'横排文字高度','select',f.autoHeight===false?'fixed':'auto',
+    v=>set({autoHeight:v==='auto'}),{values:{auto:'按行数调整',fixed:'保留原高度'}}).id='flow-height'
+  help('按图层顺序排列。切回自由定位会固定当前布局。'+(t.viewW||t.viewH?'显式内部尺寸会随组合一起缩放。':''))
+  const status=node('div',ed)
+  status.id='flowStatus'
+  status.dataset.group=t.id
+  updateFlowStatus()
+}
+function updateFlowStatus(){
+  const status=$('flowStatus')
+  if(status){
+    const g=byId(activePage.layers,status.dataset.group)
+    status.replaceChildren()
+    if(g?.flowMetrics){
+      const {minW,minH,extraW,extraH}=g.flowMetrics,issue=flowOverflow(g)
+      help(issue?.message||'内容所需尺寸约 '+Math.ceil(minW)+' × '+Math.ceil(minH)+' px',status)
+      const ref=layerRef(g.id)
+      if(issue&&ref&&!ref.l.locked&&!flowOwner(ref))action(status,'扩展组合以容纳内容',()=>mutate(()=>{
+        const t=ref.l
+        for(const [side,view,extra] of [['w','viewW',extraW],['h','viewH',extraH]])if(extra>.01){
+          const basis=g[view]||g[side],size=Math.ceil(basis+extra)
+          t[side]=size*g[side]/basis
+          if(g[view])t[view]=size
+        }
+      }),'full ghost').id='flowFit'
+    }
+  }
+  const derived=ed.querySelectorAll('[data-flow-value]')
+  if(derived.length){
+    const l=byId(activePage.layers,chosen[0])
+    if(l)for(const input of derived)input.value=Math.round(l[input.dataset.flowValue]*100)/100
+  }
+}
+function layerDimension(pos,t,name,k,owner,layer){
+  const derived=owner&&flowAxes(owner.flow,layer||t)[k]
+  const size=k==='w'||k==='h'
+  const input=numeric(pos,name,t,k,layer?.[k]??t[k]??0,size ? .01 : undefined)
+  if(derived){
+    input.disabled=true
+    input.dataset.flowValue=k
+    input.title='由组合自动排版控制'
+  }else if(t.type==='group'&&size&&!layer?.flow){
+    const initial=t[k],change=input.oninput
+    input.oninput=event=>{t[k==='w'?'viewW':'viewH']??=initial;change(event)}
+  }
+}
 function editLayer(t){
   const refs=selectedRefs()
-  const multiple=refs.length>1
+  const multiple=refs.length>1,owner=flowOwner(refs[0])
   heading(multiple?'已选 '+refs.length+' 个对象':typeNames[t.type]||'对象')
   const tools=row(ed,'tools')
-  if(multiple) action(tools,'组合',groupSelection)
+  if(owner)action(tools,'上层组合',()=>choose(owner.id))
+  else if(multiple) action(tools,'组合',groupSelection)
   else if(t.type==='group') action(tools,'拆组',ungroupSelection)
   else action(tools,t.locked?'解锁':'锁定',()=>mutate(()=>t.locked=!t.locked))
   action(tools,'复制',duplicateLayers)
   action(tools,'删除',removeLayers)
+  if(owner)help('位置由上层组合控制，可按排列方向的方向键调整顺序。')
   if(multiple){
+    if(owner)return
     const align=row(ed,'tools')
     for(const [name,key] of [['左对齐','left'],['水平居中','center'],['右对齐','right'],['顶对齐','top'],['垂直居中','middle'],['底对齐','bottom']]) action(align,name,()=>alignSelection(key))
     return
@@ -482,11 +553,12 @@ function editLayer(t){
     help('已锁定。可在图层面板解锁对象。')
     return
   }
+  const layer=byId(activePage.layers,t.id)
   if(t.type==='use'){
     help('组件 '+t.component+' · '+t.id)
     const pos=row(ed,'numbers')
     for(const [k,label] of [['x','X'],['y','Y'],['w','宽度'],['h','高度']]){
-      numeric(pos,label,t,k,byId(activePage.layers,t.id)?.[k]??0,(k==='w'||k==='h') ? .01 : undefined)
+      layerDimension(pos,t,label,k,owner,layer)
     }
     editLocalDesign(t)
     action(ed,'编辑共享设计',editDesignDefaults,'full ghost')
@@ -499,17 +571,13 @@ function editLayer(t){
   }
   const pos=row(ed,'numbers')
   for(const [k,name] of [['x','X'],['y','Y'],['w','宽度'],['h','高度']]){
-    const input=numeric(pos,name,t,k,t[k],(k==='w'||k==='h') ? 0.01 : undefined)
-    if(t.type==='group'&&(k==='w'||k==='h')){
-      const initial=t[k],change=input.oninput
-      input.oninput=event=>{t[k==='w'?'viewW':'viewH']??=initial;change(event)}
-    }
+    layerDimension(pos,t,name,k,owner,layer)
   }
   numeric(pos,'旋转 °',t,'rotate',t.rotate||0)
   field(pos,'不透明度 %','number',Math.round((t.opacity??1)*100),v=>t.opacity=v/100,{min:0,max:100})
   const row2=row()
-  action(row2,'向前一层',()=>shiftLayer(1))
-  action(row2,'向后一层',()=>shiftLayer(-1))
+  action(row2,owner?'排到下一项':'向前一层',()=>shiftLayer(1))
+  action(row2,owner?'排到上一项':'向后一层',()=>shiftLayer(-1))
   node('hr',ed)
   if(t.type==='text') editText(t)
   if(t.type==='image') editPicture(t)
@@ -539,6 +607,7 @@ function editLayer(t){
     help('映页放映时可拖动模型。相邻页中同一模型使用相同平滑切换名称，可以在两种姿态之间转动。')
   }
   if(t.type==='group'){
+    editFlow(t)
     editClip(t)
     stackEditor(t)
     help('组合内有 '+t.children.length+' 个对象，可在图层中选择子对象。')
@@ -1175,6 +1244,7 @@ function draw(all=false){
     $('kind').textContent=kinds[s.type||typeOf(s,i)]+'　/　16 ∶ 9'
     markSelection()
   })
+  updateFlowStatus()
   const msg=firstIssue||activePage.warnings[0]||''
   $('msg').textContent=msg;$('msg').title=msg
   $('download').disabled=!!firstIssue||exporting

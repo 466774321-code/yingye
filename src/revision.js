@@ -8,7 +8,7 @@ function revisionLocks(p,index,scene=pageAt(p,index),nodes=nodesOf(scene)){
   for(const binding of p.bindings||[])if(binding?.slideId===slide.id)locks.set(binding.objectId,'数据绑定')
   for(const {layer:l} of nodes)if(l.type==='line')for(const id of [l.from,l.to])if(id)locks.set(id,'连接线端点')
   for(const {layer:l,parentId} of nodes){
-    const reason=locks.get(parentId)||locks.get(l.id)||(l.master?'母版':l.locked?'已锁定':
+    const reason=locks.get(parentId)||locks.get(l.id)||(l.flow?'组合自动排版':l.master?'母版':l.locked?'已锁定':
       !l.opacity?'已隐藏':l.component?'组件实例':l.jump||l.href||targets.has(l.id)?'点击与链接':
       layerEffects(l).length||l.morph?'动画或跨页匹配':
       ['webview','model3d','media','chart','formula','table','line'].includes(l.type)?'数据、媒体或关联对象':'')

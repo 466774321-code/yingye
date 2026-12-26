@@ -204,6 +204,7 @@ function appendDesign(next,incoming,resources){
     if(styles.has(l.style))l.style=styles.get(l.style)
     if(l.type==='use')l.component=components.get(l.component)
     for(const k of Object.keys(l))if(!literalFields.has(k))l[k]=token(l[k])
+    if(l.flow&&typeof l.flow==='object')for(const k of ['gap','padding'])if(Object.hasOwn(l.flow,k))l.flow[k]=token(l.flow[k])
     for(const patch of Object.values(l.overrides||{}))for(const key of Object.keys(patch)){
       if(!literalFields.has(key))patch[key]=token(patch[key])
     }

@@ -391,7 +391,7 @@ function childrenMatrix(l,parent=new DOMMatrix()){
 function compileLayers(input,projectData={},dest={}){
   const warnings=dest.warnings??=[],issues=dest.issues??=[]
   const ids=new Set(),morph=new Map(),paths=new Map()
-  function compile(raw,label,depth){
+  function compile(raw,label,depth,autoHeight=false){
     if(depth>32) throw Error('组合嵌套超过 32 层')
     if(!raw||!Object.hasOwn(typeNames,raw.type)) throw Error('不支持此图层类型')
     if(raw.wordArt&&raw.type==='text') raw=expandArt(raw)
@@ -430,6 +430,7 @@ function compileLayers(input,projectData={},dest={}){
     const sh=l.shadow
     if(sh&&(!isColor(sh.color)||![sh.x,sh.y,sh.blur].every(Number.isFinite)||sh.blur<0||!unit(sh.opacity??1))) throw Error('阴影格式有误')
     if(!['normal','screen','overlay','multiply','lighten','darken','difference',undefined].includes(l.blend)) throw Error('不支持此混合模式')
+    if(l.flow!=null&&l.type!=='group')throw Error('自动排版 flow 仅适用于组合')
     if(l.type==='group'){
       if(!Array.isArray(l.children)||!positive(l.viewW??l.w)||!positive(l.viewH??l.h)) throw Error('请检查组合与内部尺寸')
       if(l.clipRadii!=null){
@@ -439,7 +440,8 @@ function compileLayers(input,projectData={},dest={}){
         l.clipRadii=boxRadii(viewW,viewH,l.clipRadii)
         l.cut={d:boxContour(viewW,viewH,l.clipRadii).d,viewW,viewH}
       }
-      l.children=l.children.map((c,i)=>compile(c,label+'.'+(i+1),depth+1)).filter(c=>!c.hidden)
+      const child=(c,i,auto)=>compile(c,label+'.'+(i+1),depth+1,auto)
+      l.children=l.flow!=null?compileFlow(l,projectData,child,warnings):l.children.map((c,i)=>child(c,i)).filter(c=>!c.hidden)
     }
     if(l.exportAs==='image'&&(preserveChildren(l)||l.type==='media'||l.type==='model3d'))throw Error('请保留独立动效、交互、模型、媒体和指定原生导出的子对象，改为逐项转图')
     if(l.pictureFill!=null){
@@ -494,6 +496,7 @@ function compileLayers(input,projectData={},dest={}){
       l.textRows=textRows(l.warp||l.textPath?{...l,wrap:false}:l)
       l.lines=l.textRows.map(row=>row.parts.map(r=>r.text).join(''))
       l.textHeight=l.textRows.reduce((sum,r)=>sum+r.height,0)
+      if(autoHeight&&!l.warp&&!l.textPath&&!vertical(l))l.h=Math.max(1,Math.ceil(l.textHeight))
       if(l.textPath){
         l.pathParts=pathTextParts(l)
         if(!l.pathParts.length) throw Error('路径上没有可显示的文字')
@@ -545,7 +548,7 @@ function canvasLayout(s,p){
 // Resolve rich content to a standard, serializable project without retaining
 // browser font metrics, image buffers or parsed path commands.
 function editable(l){
-  const {resolved,commands,cut,pathParts,textRows,textHeight,lines,math,children,master,...raw}=l
+  const {resolved,commands,cut,pathParts,textRows,textHeight,lines,math,children,master,flowMetrics,...raw}=l
   return children?{...raw,children:children.map(editable)}:raw
 }
 function asCanvas(s,i=current,p=project){

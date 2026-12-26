@@ -20,6 +20,7 @@ function capabilities(target='pptx'){
     modes:[...modes],native,web,dependencies:target==='officeBundle'?['PowerPoint','contentAddIn','HTTPS player','Office.js']:[],
     objectClicks:native?'experimental':target==='interactiveHtml'?'once':target==='video'?'recorded':'static',host:'HOST_NOT_RUN',
     timing:{stepUnit:'ms',anchors:['with','after'],absoluteStart:'at',scope:'sameStep'},
+    groupFlow:{defaults:{...flowDefaults},directions:['row','column'],align:Object.keys(flowAlign),justify:Object.keys(flowJustify),unit:'px',export:'fixedFrames'},
     layoutRepair:{defaults:layoutLimits({}),unit:'px',fields:[...revisionFields],scope:'canvasText'},
     mainSequence:native||['video','interactiveHtml'].includes(target)?Object.keys(motionLabels):[],
     statePages:{method:'jump',maxStates:maxPageStates,requiresPreview:true},dataBindings:Object.keys(bindingKinds),

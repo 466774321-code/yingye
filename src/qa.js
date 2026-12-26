@@ -22,6 +22,7 @@ function inspectLayout(p=project,index=0){
 function describeLayout(p,index,page,nodes,policies){
   const elements=nodes.map(({layer:l,box,parentId,corners})=>({
     id:l.id,parentId,name:layerTitle(l),type:l.type,box,corners,rotate:l.rotate,
+    ...(l.flow?{flow:{...l.flow},flowMetrics:{...l.flowMetrics}}:{}),
     text:l.text,lines:l.lines,textHeight:l.textHeight,writingMode:l.writingMode,animation:l.animation,animations:l.animations,morph:l.morph,jump:l.jump,href:l.href,
     exportAs:l.exportAs,...policies.get(l.id)
   }))
@@ -35,6 +36,10 @@ function overflowProblems(nodes){
   for(const {layer:l,box:b,bleed} of nodes){
     if(!bleed&&(b.x<-.5||b.y<-.5||b.x+b.w>W+.5||b.y+b.h>H+.5)){
       problems.push({id:l.id,type:'bounds',box:b,message:layerTitle(l)+' 超出画布'})
+    }
+    if(l.flow){
+      const problem=flowOverflow(l)
+      if(problem)problems.push(problem)
     }
     if(l.type==='text'){
       const {width,height}=textSize(l)
@@ -446,7 +451,9 @@ function applyOne(p,{index,id,changes}){
   const page=pageAt(p,index)
   if(page.issues.length) throw Error(page.issues.join('\n'))
   const protectedIds=new Set()
+  let flow
   walk(page.layers,(layer,parent)=>{
+    if(layer.id===id)flow=parent?.flow
     if(layer.locked||layer.master||protectedIds.has(parent?.id))protectedIds.add(layer.id)
   })
   const compiled=byId(page.layers,id)
@@ -460,8 +467,12 @@ function applyOne(p,{index,id,changes}){
   if(!l) throw Error('未找到对象 '+id)
   if(l.locked) throw Error('对象已锁定')
   if(!changes||typeof changes!=='object'||Array.isArray(changes)) throw Error('请输入修改字段')
+  if(compiled.flow&&changes.flow===null)freezeFlow(l,compiled)
+  const managed=flow&&flowAxes(flow,compiled)
   for(const [key,value] of Object.entries(changes)){
+    if(managed&&['x','y','w','h'].includes(key)&&managed[key])throw Error(id+' 的 '+key+' 由组合自动排版控制')
     if(['id','type','prototype','constructor','__proto__'].includes(key)) throw Error('请保留对象 ID 和类型')
+    if(key==='flow'&&value===null&&compiled.flow)continue
     if(value===null) delete l[key]
     else l[key]=structuredClone(value)
   }
