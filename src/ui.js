@@ -181,7 +181,8 @@ function selectControl(parent,title,target,key,values,initial,rebuild=false){
 }
 async function adjustPose(t){
   const source=modelInfo(t)
-  $('poseSize').value=await modelPosterSize(source)
+  const originalSize=await modelPosterSize(source)
+  $('poseSize').value=originalSize
   const v=await modelViewer(source)
   const modal=$('pose'),el=v.canvas,inputs={}
   $('poseLight').value=source.lighting||'classic'
@@ -213,9 +214,19 @@ async function adjustPose(t){
   }
   el.onlostpointercapture=()=>start=null
   $('resetPose').onclick=()=>{rotation=modelAngles();update()}
+  $('restorePose').onclick=()=>{
+    rotation=modelAngles(source.rotation)
+    $('poseSize').value=originalSize
+    $('poseLight').value=source.lighting||'classic'
+    v.setLighting($('poseLight').value)
+    update()
+  }
   $('closePose').onclick=()=>modal.close()
   $('applyPose').onclick=safely(()=>{
     if(![...Object.values(inputs),$('poseSize')].every(i=>i.reportValidity()))return
+    const original=modelAngles(source.rotation)
+    if(['x','y','z'].every(k=>rotation[k]===original[k])&&$('poseSize').valueAsNumber===originalSize&&
+      $('poseLight').value===(source.lighting||'classic'))return modal.close()
     const model={...v.result($('poseSize').valueAsNumber),data:source.data,rotation}
     mutate(()=>{t.model=model})
     modal.close()
@@ -224,7 +235,7 @@ async function adjustPose(t){
     v.dispose();el.remove()
     $('poseLight').onchange=null
     for(const input of Object.values(inputs))input.oninput=null
-    for(const key of ['resetPose','closePose','applyPose'])$(key).onclick=null
+    for(const key of ['resetPose','restorePose','closePose','applyPose'])$(key).onclick=null
   }
   modal.showModal()
 }

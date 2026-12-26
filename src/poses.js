@@ -14,6 +14,34 @@ function modelViewer(info){
   const bytes=Uint8Array.from(atob(info.data),ch=>ch.charCodeAt(0))
   return modelTools.openModel(bytes.buffer,{lighting:info.lighting})
 }
+// The built-in model has a tightly cropped, non-square Office poster.
+// Local GLBs rendered here instead include margins in a fixed square.
+const exampleView=Object.freeze({mode:'object',height:3190252,size:5418665,z:74984315,fov:2700000})
+function modelView(info){
+  if(!info.unit)return exampleView
+  return info.sourceView??{mode:'window',...modelTools.modelCamera}
+}
+function validModelView(view){
+  const coord=n=>Number.isSafeInteger(n)&&n>0&&n<=27273042316900
+  return !!view&&coord(view.z)&&Number.isInteger(view.fov)&&view.fov>0&&view.fov<10800000&&
+    (view.mode==='window'||view.mode==='object'&&coord(view.height)&&coord(view.size))
+}
+function modelViewportSize(view,height){
+  return Math.max(1,Math.min(27273042316900,Math.round(height/view.height*view.size)))
+}
+function sameModelView(a,b){
+  return a.mode===b.mode&&a.z===b.z&&a.fov===b.fov&&
+    (a.mode==='window'||Math.abs(modelViewportSize(a,b.height)-b.size)<=1)
+}
+function readModelView(model,height){
+  const camera=child(model,'camera'),pos=child(camera,'pos'),look=child(camera,'lookAt'),up=child(camera,'up')
+  const object=child(model,'objViewport'),windowed=child(model,'winViewport')
+  if(!!object===!!windowed||!pos||!up||!look||num(pos,'x')||num(pos,'y')||
+    num(up,'dx')||num(up,'dy')<=0||num(up,'dz')||['x','y','z'].some(k=>num(look,k)))return
+  const view={z:num(pos,'z'),fov:num(child(camera,'perspective'),'fov'),
+    ...(object?{mode:'object',height,size:num(object,'viewportSz')}:{mode:'window'})}
+  if(validModelView(view))return view
+}
 // PowerPoint has native point sources and an ambient term. Scale by the
 // squared distance to the centre so moving a lamp preserves its illuminance.
 function officeRig(name){
@@ -67,6 +95,9 @@ async function poseModel(model,rotation,{posterSize,lighting=model.lighting}={})
   try{
     drawPose(viewer,angles)
     const posed={...model,...viewer.result(posterSize),rotation:angles}
+    // A fresh WebGL poster belongs to the studio camera, even when the
+    // original PowerPoint model had a user-specified crop and projection.
+    delete posed.sourceView
     if(lighting==='classic')delete posed.lighting
     return posed
   }finally{viewer.dispose()}

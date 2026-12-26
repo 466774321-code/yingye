@@ -198,6 +198,11 @@ async function auditContent(before,after,plan,add){
         await resource(a.data,b.data)
         if((a.lighting??'classic')!==(b.lighting??'classic'))
           report('MODEL_LIGHT_CHANGED','三维模型的布光设置发生变化',id)
+        if(!sameModelView(modelView(a),modelView(b)))
+          report('MODEL_VIEW_CHANGED','三维模型的视口或透视相机发生变化',id)
+        const start=modelAngles(a.rotation),end=modelAngles(b.rotation)
+        if(['x','y','z'].some(k=>Math.round(start[k]*60000)!==Math.round(end[k]*60000)))
+          report('MODEL_POSE_CHANGED','三维模型的旋转角度发生变化',id)
       }
     }
     for(const id of actual.keys())if(!seen.has(id))report('EXTRA_OBJECT','回读增加了对象',id,'warning')

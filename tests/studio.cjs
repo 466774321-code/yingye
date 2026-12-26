@@ -495,6 +495,81 @@ function calibrationModel(){
   const numbers=(...items)=>Buffer.from(Uint32Array.from(items).buffer)
   return Buffer.concat([numbers(0x46546c67,2,28+json.length+bytes.length,json.length,0x4e4f534a),Buffer.from(json),numbers(bytes.length,0x004e4942),bytes]).toString('base64')
 }
+async function viewportChecks(page){
+  const result=await page.evaluate(async()=>{
+    const p=window.rotating,api=Yingye,first=await api.exportPptx(p)
+    const again=(await api.importPptx(first)).project
+    const zip=await JSZip.loadAsync(await api.exportPptx(again))
+    // Project the four actual GLB vertices using only numbers saved in
+    // the package. Compare against alpha bounds, independently of Three.js.
+    const bytes=await zip.file(/\.glb$/)[0].async('arraybuffer')
+    const xyz=new Float32Array(bytes,28+new DataView(bytes).getUint32(12,true),12)
+    const errors=[]
+    for(const i of [0,1]){
+      const doc=xmlDoc(await zip.file('ppt/slides/slide'+(i+1)+'.xml').async('string'))
+      const frame=desc(doc,'graphicFrame'),ext=child(child(frame,'xfrm'),'ext')
+      const m=desc(frame,'model3d'),transform=child(m,'trans'),c=child(m,'camera')
+      if(!child(m,'winViewport')||child(m,'objViewport')||num(ext,'cx')!==num(ext,'cy'))throw Error('需要固定方形视口')
+      const u=child(transform,'meterPerModelUnit'),unit=num(u,'n')/num(u,'d')
+      const angle=Math.PI/180/60000
+      const distance=num(child(c,'pos'),'z')/36e6,fov=num(child(c,'perspective'),'fov')*angle
+      const [rx,ry,rz]=['ax','ay','az'].map(k=>num(child(transform,'rot'),k)*angle)
+      const shift=['dx','dy','dz'].map(k=>num(child(transform,'preTrans'),k)/36e6)
+      const poster=again.slides[i].layers[0].model.poster
+      const img=await getImage(poster).promise,n=img.naturalWidth
+      const ctx=canvasOf(n,n).getContext('2d')
+      ctx.drawImage(img,0,0)
+      const px=ctx.getImageData(0,0,n,n).data
+      const actual=[n,n,0,0],predicted=[n,n,0,0]
+      function include(box,x,y,side=0){
+        box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],y)
+        box[2]=Math.max(box[2],x+side);box[3]=Math.max(box[3],y+side)
+      }
+      for(let j=0;j<n*n;j++)if(px[j*4+3]>24)include(actual,j%n,Math.floor(j/n),1)
+      function turn(a,b,t){return [a*Math.cos(t)-b*Math.sin(t),a*Math.sin(t)+b*Math.cos(t)]}
+      for(let j=0;j<xyz.length;j+=3){
+        let [x,y,z]=shift.map((v,k)=>xyz[j+k]*unit+v)
+        ;[x,y]=turn(x,y,rz)
+        ;[y,z]=turn(y,z,rx)
+        ;[z,x]=turn(z,x,ry)
+        const scale=n/2/(distance-z)/Math.tan(fov/2)
+        include(predicted,n/2+x*scale,n/2-y*scale)
+      }
+      errors.push(Math.max(...actual.map((v,i)=>Math.abs(v-predicted[i]))))
+    }
+    const file='ppt/slides/slide1.xml',original=await zip.file(file).async('string')
+    const edit=xml=>{zip.file(file,xml);return zip.generateAsync({type:'blob'})}
+    const changed=await edit(original.replace(/perspective fov="\d+"/,'perspective fov="2280000"').replace('ax="0"','ax="600000"'))
+    const audit=await api.auditRoundTrip(p,changed)
+    const object=original.replace('<am3d:winViewport/>','<am3d:objViewport viewportSz="8000000"/>')
+    const other=(await api.importPptx(await edit(object))).project
+    const view=other.slides[0].layers[0].model.sourceView
+    const restored=await JSZip.loadAsync(await api.exportPptx(other))
+    const xml=await restored.file(file).async('string')
+    const posed=await api.poseModel(other.slides[0].layers[0].model,{y:45})
+    const old=object.replace('viewportSz="8000000"','viewportSz="'+Math.round(720*9525*1.57)+'"')
+      .replace(/perspective fov="\d+"/,'perspective fov="2700000"').replace('z="74988000"','z="74984315"')
+    const migrated=await api.importPptx(await edit(old))
+    const early=old.replace(/ frame(?:Stamp)?="[^"]*"/g,'')
+    const older=await api.importPptx(await edit(early))
+    const otherApp=await api.importPptx(await edit(early.replace(/<yy:object[^>]*\/>/g,'')))
+    const stock={name:'耳机',slides:[{type:'canvas',layers:[{type:'model3d',x:0,y:0,w:520,h:640}]}]}
+    const example=await api.auditRoundTrip(stock)
+    const bad=[{fov:0},{z:-1},{size:0},{height:0},{mode:'other'},{z:'10'}].every(patch=>{
+      other.slides[0].layers[0].model.sourceView={...view,...patch}
+      return !!api.validate(other).length
+    })
+    return {errors,bad,changes:audit.issues.map(v=>v.code),example:example.ok&&example.cycles.length===2,
+      migrated:[migrated,older].every(v=>v.warnings.some(s=>s.includes('固定视口'))&&!v.project.slides[0].layers[0].model.sourceView)&&
+        otherApp.project.slides[0].layers[0].model.sourceView?.mode==='object',
+      object:view?.mode==='object'&&xml.includes('objViewport viewportSz="8000000"')&&!posed.sourceView}
+  })
+  assert.ok(result.errors.every(v=>v<2),JSON.stringify(result.errors))
+  ok(result.changes.includes('MODEL_VIEW_CHANGED')&&result.changes.includes('MODEL_POSE_CHANGED'),
+    '固定视口两种姿态的投影与预览边缘一致，检出相机及三轴角度的外部修改')
+  ok(result.object&&result.example&&result.bad&&result.migrated,
+    '仅升级旧版映页固定比例取景，保留外部模型和示例的自有视口，过滤无效参数')
+}
 async function poseChecks(page){
   const stats=await page.evaluate(async data=>{
     const api=Yingye
@@ -531,6 +606,7 @@ async function poseChecks(page){
   ok(stats.delta<1&&stats.fade>1,'3D 转场中间帧与独立渲染的中间姿态一致，排除图片交叉淡化')
   ok(stats.bytes&&stats.rotation.y===-120&&stats.rotation.z===6&&stats.rotation.x===12,'GLB 字节不变，三轴原生角度往返一致')
   assert.deepEqual(stats.widths,[900,1536,1536])
+  await viewportChecks(page)
   const lighting=await page.evaluate(async()=>{
     const model=window.rotating.slides[0].layers[0].model
     const viewer=await modelViewer(model)
@@ -586,6 +662,17 @@ async function poseChecks(page){
   ok(pose.y===75,'精确输入姿态，创建转动 90 度的下一页')
   assert.equal(await page.evaluate(()=>Yingye.getProject().slides[1].layers[0].model.lighting),'studio')
   assert.equal(await page.evaluate(()=>modelPosterSize(Yingye.getProject().slides[1].layers[0].model)),1280)
+  await page.getByRole('button',{name:'调整 3D 姿态'}).click()
+  await page.selectOption('#poseLight','rim')
+  await page.fill('#poseSize','1600')
+  await page.click('#resetPose')
+  assert.equal(await page.inputValue('#pose-y'),'0')
+  assert.equal(await page.inputValue('#poseLight'),'rim')
+  await page.click('#restorePose')
+  assert.equal(await page.inputValue('#pose-y'),'75')
+  assert.equal(await page.inputValue('#poseSize'),'1280')
+  ok(await page.inputValue('#poseLight')==='studio','编辑姿态可返回正面，也可完整恢复打开窗口时的朝向、分辨率和布光')
+  await page.click('#closePose')
   await page.click('#present');await page.waitForSelector('#presentation[open]')
   const r=await page.locator('#screen').boundingBox()
   await page.mouse.move(r.x+r.width*.5,r.y+r.height*.5)

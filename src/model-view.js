@@ -1,6 +1,14 @@
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 
+// Both renderers use the same square perspective frustum. DrawingML stores
+// the vertical field in 1/60000 degree and the camera position in EMUs.
+// Fold the original 1.83x zoom into the field instead of the frame size.
+export const modelCamera=Object.freeze({
+  z:Math.round(2.083*36000000),
+  fov:Math.round(2*Math.atan(Math.tan(Math.PI/8)/1.83)*180/Math.PI*60000)
+})
+
 function glbInfo(buffer){
   const view=new DataView(buffer)
   if(buffer.byteLength<20||view.getUint32(0,true)!==0x46546c67||view.getUint32(4,true)!==2||
@@ -110,9 +118,8 @@ export async function openModel(buffer,{lighting='classic'}={}){
   const group=new T.Group(),model=new T.Group(),world=new T.Scene()
   model.add(scene)
   group.add(model);world.add(group)
-  const camera=new T.PerspectiveCamera(45,1,.01,10)
-  camera.position.z=2.083
-  camera.zoom=1.83
+  const camera=new T.PerspectiveCamera(modelCamera.fov/60000,1,.01,10)
+  camera.position.z=modelCamera.z/36000000
   camera.updateProjectionMatrix()
   const bounds=new T.Box3().setFromObject(model,true)
   const center=bounds.getCenter(new T.Vector3())

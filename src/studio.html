@@ -279,7 +279,7 @@
     <label>侧倾 Z °<input type="number" id="pose-z" min="-3600" max="3600" required step="any"></label>
     <label>预览边长 px<input type="number" id="poseSize" min="256" max="4096" required step="1" title="画布和兼容预览的像素边长，默认 900。高分辨率会增大文件。"></label>
   </div>
-  <div class="row dialogFoot"><small>拖动旋转，或输入角度。原模型保持不变。</small><span class="grow"></span><button id="resetPose" class="ghost">重置</button><button id="applyPose" class="primary">应用姿态</button></div>
+  <div class="row dialogFoot"><small>拖动旋转，或输入角度。</small><span class="grow"></span><button id="resetPose" class="ghost" title="三个角度归零，保留布光和预览尺寸">正面</button><button id="restorePose" class="ghost" title="还原打开本窗口时的角度、布光和预览尺寸">还原初始设置</button><button id="applyPose" class="primary">应用姿态</button></div>
 </dialog>
 <dialog id="movieDialog">
   <div class="dialogTitle"><h2>动效时间轴</h2><button id="closeMovie" aria-label="关闭时间轴" data-icon="close"></button></div>

@@ -2,7 +2,8 @@ function modelInfo(layer){
   return layer.model || headphones
 }
 function nativeModel(pic,layer,relation){
-  const {unit,offset,rotation,lighting}=modelInfo(layer)
+  const info=modelInfo(layer)
+  const {unit,offset,rotation,lighting}=info
   const id=pic.match(/<p:cNvPr id="(\d+)"/)[1]
   const raster=pic.match(/r:embed="([^"]+)"/)[1]
   const geometry=pic.match(/<a:xfrm[^>]*>[\s\S]*?<\/a:xfrm>/)[0].replaceAll('a:xfrm','p:xfrm')
@@ -19,9 +20,14 @@ function nativeModel(pic,layer,relation){
     const {x,y,z}=modelAngles(rotation)
     model=model.replace('<am3d:rot/>','<am3d:rot ax="'+Math.round(x*60000)+'" ay="'+Math.round(y*60000)+'" az="'+Math.round(z*60000)+'"/>')
   }
-  const height=Number(ext.match(/cy="(\d+)"/)[1])
-  const viewport=Math.round(height*(unit?1.57:5418665/3190252))
-  model=model.replace(/viewportSz="\d+"/,'viewportSz="'+viewport+'"')
+  // Object mode asks Office to refit the visible mesh on rotation. Keep
+  // the authored window and camera together, including its transparent rim.
+  const view=modelView(info),height=Number(ext.match(/cy="(\d+)"/)[1])
+  const viewport=view.mode==='window'?'<am3d:winViewport/>':
+    '<am3d:objViewport viewportSz="'+modelViewportSize(view,height)+'"/>'
+  model=model.replace(/<am3d:objViewport [^>]*\/>/,viewport)
+    .replace(/<am3d:camera><am3d:pos [^>]*\/>/,'<am3d:camera><am3d:pos x="0" y="0" z="'+view.z+'"/>')
+    .replace(/<am3d:perspective [^>]*\/>/,'<am3d:perspective fov="'+view.fov+'"/>')
   const ns='http://schemas.microsoft.com/office/drawing/2017/model3d'
   return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:am3d="${ns}" Requires="am3d"><p:graphicFrame><p:nvGraphicFramePr>${nameXML(layer,id)}<p:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>${geometry}<a:graphic><a:graphicData uri="${ns}">${model}</a:graphicData></a:graphic></p:graphicFrame></mc:Choice><mc:Fallback>${pic}</mc:Fallback></mc:AlternateContent>`
 }

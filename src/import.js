@@ -497,7 +497,19 @@ async function importPptx(file){
             const rotation=Object.fromEntries(['x','y','z'].map(k=>[k,num(angles,'a'+k)/60000]))
             const lighting=readModelRig(model)
             const info={unit,offset,data,rotation,poster:assets[src],...(lighting?{lighting}:{})}
-            result.push(await recoverPictureFrame(shape,nv,{...b,type:'model3d',model:info},assets[src],frameCache))
+            const base={...b,type:'model3d',model:info}
+            const layer=await recoverPictureFrame(shape,nv,base,assets[src],frameCache)
+            const view=readModelView(model,num(ext,'cy'))
+            const marker=nv.getElementsByTagNameNS(yyNS,'object')[0]
+            // Early decks predate frame stamps. Require both the original
+            // identity and the old media naming scheme for these packages.
+            const early=attr(marker,'key')&&!attr(marker,'frameStamp')&&!attr(marker,'frame')&&/^ppt\/media\/yy-\d+\.glb$/.test(glb)
+            if(!view)warn('三维相机或视口暂不支持，重新导出时将使用默认取景')
+            else if((layer!==base||early)&&view.mode==='object'&&view.height===num(ext,'cx')&&
+              view.z===exampleView.z&&view.fov===exampleView.fov&&view.size===Math.round(view.height*1.57)){
+              warn('旧版映页三维模型已改用与预览一致的固定视口')
+            }else if(!sameModelView(modelView(info),view))info.sourceView=view
+            result.push(layer)
           }else{
             const chart=await readChart(shape,rels)
             if(chart) result.push({...b,...chart})
