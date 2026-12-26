@@ -4,7 +4,20 @@ function getImage(source,pool=imagePool){
   if(!pool.has(source)){
     const img=new Image()
     img.src=source
-    const promise=img.decode().then(()=>img,()=>null)
+    const promise=img.decode().then(()=>img,async()=>{
+      // A full-page deck may exhaust the browser's async decode queue
+      // even when the local image loaded. Verify a real pixel decode before
+      // using that image, and never cache a failed request indefinitely.
+      if(img.complete&&img.naturalWidth&&img.naturalHeight&&typeof createImageBitmap==='function'){
+        try{
+          const copy=await createImageBitmap(img)
+          copy.close()
+          return img
+        }catch{/* No usable pixels, including truncated input. */}
+      }
+      if(pool.get(source)?.img===img)pool.delete(source)
+      return null
+    })
     pool.set(source,{img,promise})
     if(pool.size>128) pool.delete(pool.keys().next().value)
   }

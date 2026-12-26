@@ -12,7 +12,39 @@ function modelAngles(rotation={}){
 }
 function modelViewer(info){
   const bytes=Uint8Array.from(atob(info.data),ch=>ch.charCodeAt(0))
-  return modelTools.openModel(bytes.buffer)
+  return modelTools.openModel(bytes.buffer,{lighting:info.lighting})
+}
+// PowerPoint has native point sources and an ambient term. Scale by the
+// squared distance to the centre so moving a lamp preserves its illuminance.
+function officeRig(name){
+  const {ambient,lamps}=modelTools.lightRigs[name]
+  const lamp=([r,g,b,power,...pos])=>({
+    rgb:[r,g,b].map(n=>Math.round(n*100000)),
+    strength:Math.round(1e6*power*(pos.length?pos.reduce((s,v)=>s+v*v,0):1)),
+    pos:pos.map(n=>Math.round(n*36000000))
+  })
+  return [ambient,...lamps].map(lamp)
+}
+function officeRigXML(name){
+  return officeRig(name).map(({rgb:[r,g,b],strength,pos:[x,y,z]},i)=>{
+    const tag=i?'ptLight':'ambientLight',value=i?'intensity':'illuminance'
+    return '<am3d:'+tag+(i?' rad="0"':'')+'><am3d:clr><a:scrgbClr r="'+r+'" g="'+g+'" b="'+b+'"/></am3d:clr>'+
+      '<am3d:'+value+' n="'+strength+'" d="1000000"/>'+
+      (i?'<am3d:pos x="'+x+'" y="'+y+'" z="'+z+'"/>':'')+'</am3d:'+tag+'>'
+  }).join('')
+}
+function readModelRig(model){
+  const actual=[child(model,'ambientLight'),...childrenNamed(model,'ptLight')]
+  if(!actual[0]||child(model,'dirLight'))return
+  for(const name of Object.keys(modelTools.lightRigs)){
+    const expected=officeRig(name)
+    if(expected.length===actual.length&&expected.every(({rgb,strength,pos},i)=>{
+      const lamp=actual[i],color=desc(lamp,'scrgbClr'),power=child(lamp,i?'intensity':'illuminance')
+      return num(lamp,'rad')===0&&rgb.every((n,j)=>num(color,'rgb'[j],NaN)===n)&&
+        Math.round(1e6*num(power,'n')/num(power,'d'))===strength&&
+        pos.every((n,j)=>num(child(lamp,'pos'),'xyz'[j],NaN)===n)
+    }))return name
+  }
 }
 function drawPose(viewer,rotation){
   const k=Math.PI/180
@@ -25,13 +57,16 @@ async function modelPosterSize(model){
   const n=img?.naturalWidth
   return n>=256&&n<=4096&&n===img.naturalHeight?n:900
 }
-async function poseModel(model,rotation,{posterSize}={}){
+async function poseModel(model,rotation,{posterSize,lighting=model.lighting}={}){
   const angles=modelAngles(rotation)
+  modelTools.checkLighting(lighting)
   if(posterSize===undefined)posterSize=await modelPosterSize(model)
-  const viewer=await modelViewer(model)
+  const viewer=await modelViewer({...model,lighting})
   try{
     drawPose(viewer,angles)
-    return {...model,...viewer.result(posterSize),rotation:angles}
+    const posed={...model,...viewer.result(posterSize),rotation:angles}
+    if(lighting==='classic')delete posed.lighting
+    return posed
   }finally{viewer.dispose()}
 }
 async function openTurns(before,after,cache){
@@ -42,6 +77,7 @@ async function openTurns(before,after,cache){
     if(target.type!=='model3d'||!items.has(target.morph))continue
     const a=modelInfo(items.get(target.morph)),b=modelInfo(target)
     if(!a||!b||a.data!==b.data)continue
+    if((a.lighting??'classic')!==(b.lighting??'classic'))continue
     const start=modelAngles(a.rotation),end=modelAngles(b.rotation)
     if(Object.keys(start).every(k=>start[k]===end[k]))continue
     // Lack of WebGL should still leave a working, seekable poster transition.
@@ -51,7 +87,10 @@ async function openTurns(before,after,cache){
       result.set(target.morph,t=>{
         const angles={}
         for(const k of ['x','y','z'])angles[k]=start[k]+t*(end[k]-start[k])
-        return ()=>drawPose(viewer,angles)
+        return ()=>{
+          viewer.setLighting(a.lighting)
+          return drawPose(viewer,angles)
+        }
       })
     }catch(e){console.warn('3D 转场使用预览图',e.message)}
   }

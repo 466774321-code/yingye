@@ -17,6 +17,24 @@ ok('性能指标按中位数与峰值汇总，样本不足或环境变化跳过�
 
 withStudio(async page=>{
   page.setDefaultTimeout(5000)
+  const decoded=await page.evaluate(async()=>{
+    const native=HTMLImageElement.prototype.decode,pool=new Map()
+    const c=canvasOf(41,13)
+    c.getContext('2d').fillRect(0,0,41,13)
+    const src=c.toDataURL()
+    try{
+      HTMLImageElement.prototype.decode=async function(){
+        await native.call(this)
+        throw new DOMException('Async decode unavailable','EncodingError')
+      }
+      const img=await getImage(src,pool).promise
+      const invalid='data:image/png;base64,AAAA'
+      const bad=await getImage(invalid,pool).promise
+      return [img?.naturalWidth,img?.naturalHeight,pool.has(src),bad,pool.has(invalid)]
+    }finally{HTMLImageElement.prototype.decode=native}
+  })
+  assert.deepEqual(decoded,[41,13,true,null,false])
+  ok('浏览器拒绝异步解码后另行确认已加载图片的像素，损坏图片不进入缓存')
   const evidence=await page.evaluate(async p=>{
     const api=Yingye
     const c=canvasOf(40,20)

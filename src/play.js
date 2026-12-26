@@ -375,6 +375,7 @@ function updateOrbit(s,drag){
   if(s!==showState||!s.angles.has(drag.l.id))return
   const v=s.modelCache.get(modelInfo(drag.l).data)
   if(!v)return
+  v.setLighting(modelInfo(drag.l).lighting)
   const frame=drawPose(v,s.angles.get(drag.l.id))
   if(!s.images.poses.has(drag.l.id))s.images.poses.set(drag.l.id,canvasOf(frame.width,frame.height))
   const dest=s.images.poses.get(drag.l.id),c=dest.getContext('2d')

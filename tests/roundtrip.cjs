@@ -86,7 +86,68 @@ async function imagesAndTransforms(page){
   await exportPptx(page,file('visual.pptx'),'chartFrames',{mode:'visual'})
   ok('图表旋转、翻转、替代文字与表格方向可回读，翻转被移除时提示，视觉优先的转图遵守可编辑要求')
 }
+async function embeddedFonts(page){
+  // Exercise the three real faces already shipped with the sample, without
+  // requiring them to be installed on the test machine.
+  await page.evaluate(()=>{
+    const el=document.createElement('input')
+    el.type='file';el.id='typeStudy';el.hidden=true;document.body.append(el)
+  })
+  await page.locator('#typeStudy').setInputFiles(path.resolve('examples/Swiss.pptx'))
+  const checks=await page.evaluate(async()=>{
+    const api=Yingye,file=document.querySelector('#typeStudy').files[0]
+    const {project:sample}=await api.importPptx(file)
+    const fonts=sample.fonts||[]
+    const small=fonts.find(f=>f.name==='Yingye Grotesk')
+    if(!small)throw Error('示例字体未恢复')
+    const p={name:'内嵌字库',fonts:[small,{...fonts[0],embed:false}],slides:[
+      {id:'first',type:'canvas',layers:[{id:'title',type:'text',text:'ABC 123',x:60,y:60,w:510,h:110,size:68,font:small.name}]}
+    ]}
+    const blob=await api.exportPptx(p)
+    const report=await api.auditRoundTrip(p,blob)
+    const part='ppt/fonts/font1.fntdata',main='ppt/presentation.xml'
+    const zip=await JSZip.loadAsync(blob),raw=await zip.file(part).async('uint8array')
+    const variant=async change=>{
+      const z=await JSZip.loadAsync(blob)
+      await change(z)
+      return z.generateAsync({type:'blob'})
+    }
+    const header=(offset,value)=>variant(z=>{
+      const bytes=raw.slice();bytes[offset]=value;z.file(part,bytes)
+    })
+    const editXML=replace=>variant(async z=>z.file(main,replace(await z.file(main).async('string'))))
+    const missing=await variant(z=>z.remove(part))
+    const bad=await api.auditRoundTrip(p,missing)
+    const variants=[missing,await header(12,1),await header(32,2),await header(34,1),
+      await variant(z=>z.file(part,raw.slice(0,135))),
+      await editXML(s=>s.replace('saveSubsetFonts="0"','saveSubsetFonts="1"')),
+      await editXML(s=>s.replace('p:regular ','p:bold ')),
+      await editXML(s=>s.replace(small.name,'Wrong Family')),
+      await editXML(s=>s.replace('</p:embeddedFont>','<p:bold r:id="rIdFont1"/></p:embeddedFont>')),
+      await variant(async z=>{
+        const rel='ppt/_rels/presentation.xml.rels'
+        z.file(rel,(await z.file(rel).async('string')).replace('Target="fonts/font1.fntdata"',
+          'TargetMode="External" Target="https://example.invalid/font1.fntdata"'))
+      })]
+    const fallback=[]
+    for(const item of variants){
+      const {project:d,warnings}=await api.importPptx(item)
+      fallback.push(!d.fonts?.length&&warnings.length>0&&d.slides[0].layers[0].font===small.name)
+    }
+    const back=await api.importPptx(blob)
+    return {count:fonts.length,embedded:fonts.every(f=>f.embed),same:back.project.fonts.length===1&&
+      back.project.fonts[0].data===small.data,ok:report.ok,cycles:report.cycles.map(c=>c.summary?.fonts),fallback,
+      lost:!bad.ok&&bad.issues.some(i=>i.code==='EMBEDDED_FONT_CHANGED'),
+      private:!JSON.stringify(report).includes(small.data.slice(0,60))}
+  })
+  assert.equal(checks.count,3)
+  assert.ok(checks.embedded&&checks.same&&checks.ok&&checks.private)
+  assert.deepEqual(checks.cycles,[1,1])
+  assert.ok(checks.lost&&checks.fallback.every(Boolean))
+  ok('恢复示例的 3 份内嵌字体，两轮逐字节复核。缺失、子集、外部关系等 10 种异常保留文字并提示')
+}
 async function tests(page){
+  await embeddedFonts(page)
   await imagesAndTransforms(page)
   const data=await page.evaluate(async p=>{
     const api=Yingye,blob=await api.exportPptx(p),plan=api.planExport(p),s=JSON.stringify(p)

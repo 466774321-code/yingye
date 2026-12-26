@@ -531,6 +531,43 @@ async function poseChecks(page){
   ok(stats.delta<1&&stats.fade>1,'3D 转场中间帧与独立渲染的中间姿态一致，排除图片交叉淡化')
   ok(stats.bytes&&stats.rotation.y===-120&&stats.rotation.z===6&&stats.rotation.x===12,'GLB 字节不变，三轴原生角度往返一致')
   assert.deepEqual(stats.widths,[900,1536,1536])
+  const lighting=await page.evaluate(async()=>{
+    const model=window.rotating.slides[0].layers[0].model
+    const viewer=await modelViewer(model)
+    const models=[]
+    try{
+      for(const name of ['classic','studio','orbit','classic']){
+        viewer.setLighting(name)
+        models.push({...viewer.result(386),data:model.data})
+      }
+    }finally{viewer.dispose()}
+    const preset={name:'光源',slides:models.slice(1,3).map((model,i)=>({
+      id:'test'+i,type:'canvas',layers:[{type:'model3d',id:'obj',x:250,y:-80,w:880,h:880,model,fit:'contain',bleed:true}]
+    }))}
+    const file=await Yingye.exportPptx(preset)
+    const {project}=await Yingye.importPptx(file)
+    const report=await Yingye.auditRoundTrip(preset,file)
+    const layers=project.slides.map(s=>s.layers[0])
+    const next=await Yingye.poseModel(layers[1].model,{y:45})
+    const reset=await Yingye.poseModel(layers[0].model,{}, {lighting:'classic'})
+    const zip=await JSZip.loadAsync(file)
+    const path='ppt/slides/slide1.xml'
+    const doc=xmlDoc(await zip.file(path).async('string'))
+    const m=desc(doc,'model3d')
+    const lights=childrenNamed(m,'ptLight')
+    desc(lights[0],'intensity').setAttribute('n','1')
+    zip.file(path,new XMLSerializer().serializeToString(doc))
+    const changed=await zip.generateAsync({type:'blob'})
+    const audit=await Yingye.auditRoundTrip(preset,changed)
+    let invalid
+    try{await Yingye.poseModel(model,{},{lighting:'missing'})}catch(e){invalid=e.message}
+    return {faces:new Set(models.map(m=>m.poster)).size,same:models[0].poster===models[3].poster,
+      round:report.ok,lights:lights.length,rigs:layers.map(l=>l.model.lighting),decoded:layers.every(l=>l.model.data===model.data&&l.bleed),
+      next:next.lighting,reset:!reset.lighting,changed:audit.issues.some(v=>v.code==='MODEL_LIGHT_CHANGED'),invalid}
+  })
+  ok(lighting.faces===3&&lighting.same&&lighting.round&&lighting.lights===3&&lighting.decoded&&
+    lighting.next==='orbit'&&lighting.reset&&lighting.changed&&lighting.invalid?.includes('布光')&&
+    lighting.rigs.join(',')==='studio,orbit','三种布光可切换，原生点光源与出血设置往返保留，外部灯光修改能定位')
   ok(stats.invalid.length===3&&stats.invalid.every(t=>t.includes('预览边长')),'自定模型封面分辨率，导回后转面沿用分辨率并拒绝无效边长')
   await exportPptx(page,file('poses.pptx'),'rotating')
   const zip=await JSZip.loadAsync(fs.readFileSync(file('poses.pptx')))
@@ -539,6 +576,7 @@ async function poseChecks(page){
   await page.mouse.click(bounds.x+bounds.width/2,bounds.y+bounds.height/2)
   await page.getByRole('button',{name:'调整 3D 姿态'}).click()
   await page.locator('#pose-y').fill('-15')
+  await page.selectOption('#poseLight','studio')
   assert.equal(await page.inputValue('#poseSize'),'900')
   await page.fill('#poseSize','1280')
   await page.locator('#applyPose').click()
@@ -546,6 +584,7 @@ async function poseChecks(page){
   await page.waitForSelector('#thumbs > :nth-child(3)')
   const pose=await page.evaluate(()=>Yingye.getProject().slides[1].layers[0].model.rotation)
   ok(pose.y===75,'精确输入姿态，创建转动 90 度的下一页')
+  assert.equal(await page.evaluate(()=>Yingye.getProject().slides[1].layers[0].model.lighting),'studio')
   assert.equal(await page.evaluate(()=>modelPosterSize(Yingye.getProject().slides[1].layers[0].model)),1280)
   await page.click('#present');await page.waitForSelector('#presentation[open]')
   const r=await page.locator('#screen').boundingBox()

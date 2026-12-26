@@ -2,13 +2,14 @@ function modelInfo(layer){
   return layer.model || headphones
 }
 function nativeModel(pic,layer,relation){
-  const {unit,offset,rotation}=modelInfo(layer)
+  const {unit,offset,rotation,lighting}=modelInfo(layer)
   const id=pic.match(/<p:cNvPr id="(\d+)"/)[1]
   const raster=pic.match(/r:embed="([^"]+)"/)[1]
   const geometry=pic.match(/<a:xfrm[^>]*>[\s\S]*?<\/a:xfrm>/)[0].replaceAll('a:xfrm','p:xfrm')
   const ext=geometry.match(/<a:ext [^>]+\/>/)[0]
   let model=modelXML.replace('rId2',relation).replace('rId3',raster)
     .replace(/<a:ext [^>]+\/>/,ext)
+  if(lighting&&lighting!=='classic')model=model.replace(/<am3d:ambientLight>[\s\S]*<\/am3d:ptLight>/,officeRigXML(lighting))
   if(unit){
     const [dx,dy,dz]=offset
     model=model.replace(/<am3d:meterPerModelUnit [^>]*\/>/,'<am3d:meterPerModelUnit n="'+Math.max(1,Math.round(unit*1000000))+'" d="1000000"/>')

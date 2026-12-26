@@ -164,6 +164,7 @@ async function importPptx(file){
   const doc=await getXml(main)
   if(!doc) throw Error('请选择有效的 .pptx 文件')
   const paths=await relations(main)
+  const fonts=await readEmbeddedFonts(zip,doc,paths,warnings)
   const size=desc(doc,'sldSz')
   const sx=W/num(size,'cx',12192000),sy=H/num(size,'cy',6858000),scale=sy*9525
   if(Math.abs(sx-sy)>.001*sy) warnings.add('原演示并非 16:9，已转换至宽屏画布')
@@ -494,7 +495,9 @@ async function importPptx(file){
             const offset=['dx','dy','dz'].map(k=>num(pre,k))
             const angles=child(child(model,'trans'),'rot')
             const rotation=Object.fromEntries(['x','y','z'].map(k=>[k,num(angles,'a'+k)/60000]))
-            result.push(await recoverPictureFrame(shape,nv,{...b,type:'model3d',model:{unit,offset,data,rotation,poster:assets[src]}},assets[src],frameCache))
+            const lighting=readModelRig(model)
+            const info={unit,offset,data,rotation,poster:assets[src],...(lighting?{lighting}:{})}
+            result.push(await recoverPictureFrame(shape,nv,{...b,type:'model3d',model:info},assets[src],frameCache))
           }else{
             const chart=await readChart(shape,rels)
             if(chart) result.push({...b,...chart})
@@ -593,6 +596,7 @@ async function importPptx(file){
   walk(master,restoreTarget)
   for(const s of slides)walk(s.layers,restoreTarget)
   const p={name:file.name?.replace(/\.pptx$/i,'')||'导入的演示',slides,theme:'pine',assets,master:master?.length?master:undefined,design:{tokens:theme}}
+  if(fonts.length)p.fonts=fonts
   ensureValid(p)
   return {project:p,warnings:[...warnings]}
 }

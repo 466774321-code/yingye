@@ -87,7 +87,7 @@ function uploadPhoto(replace){
 }
 function uploadModel(replace){
   chooseFile('.glb',async file=>{
-    const model=await modelTools.prepareModel(await file.arrayBuffer())
+    const model=await modelTools.prepareModel(await file.arrayBuffer(),{lighting:'studio'})
     model.data=(await readURL(file)).split(',')[1]
     if(replace) return mutate(()=>replace.model=model)
     addLayer({type:'model3d',model,x:340,y:60,w:600,h:600,name:file.name})
@@ -184,6 +184,8 @@ async function adjustPose(t){
   $('poseSize').value=await modelPosterSize(source)
   const v=await modelViewer(source)
   const modal=$('pose'),el=v.canvas,inputs={}
+  $('poseLight').value=source.lighting||'classic'
+  $('poseLight').onchange=()=>v.setLighting($('poseLight').value)
   $('orbit').replaceChildren(el)
   let rotation=modelAngles(source.rotation),start
   function update(){
@@ -220,6 +222,7 @@ async function adjustPose(t){
   })
   modal.onclose=()=>{
     v.dispose();el.remove()
+    $('poseLight').onchange=null
     for(const input of Object.values(inputs))input.oninput=null
     for(const key of ['resetPose','closePose','applyPose'])$(key).onclick=null
   }

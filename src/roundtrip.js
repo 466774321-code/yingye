@@ -82,6 +82,11 @@ async function auditContent(before,after,plan,add){
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
   const bytes=data=>typeof data==='string'?data.replace(/^data:[^,]+,/,''):null
   const normal=s=>String(s||'').replace(/\r\n?/g,'\n')
+  const expectedFonts=(before.fonts||[]).filter(f=>f.embed)
+  const recoveredFonts=new Map((after.fonts||[]).filter(f=>f.embed).map(f=>[f.name,bytes(f.data)]))
+  totals.fonts=expectedFonts.filter(f=>recoveredFonts.get(f.name)===bytes(f.data)).length
+  if(totals.fonts!==expectedFonts.length||totals.fonts!==recoveredFonts.size)
+    add('error','EMBEDDED_FONT_CHANGED','内嵌字体有缺失、增加或文件内容发生变化')
   for(const [index,slide] of before.slides.entries()){
     const current=after.slides[index],expected=plan.pages[index]
     const report=(code,message,id,severity='error')=>add(severity,code,message,{index,slideId:slide.id,...(id?{objectId:id}:{})})
@@ -182,7 +187,12 @@ async function auditContent(before,after,plan,add){
         }
       }
       if(l.type==='media'){await resource(l.src,r.src);await resource(l.poster,r.poster)}
-      if(l.type==='model3d')await resource(modelInfo(l).data,modelInfo(r).data)
+      if(l.type==='model3d'){
+        const a=modelInfo(l),b=modelInfo(r)
+        await resource(a.data,b.data)
+        if((a.lighting??'classic')!==(b.lighting??'classic'))
+          report('MODEL_LIGHT_CHANGED','三维模型的布光设置发生变化',id)
+      }
     }
     for(const id of actual.keys())if(!seen.has(id))report('EXTRA_OBJECT','回读增加了对象',id,'warning')
   }

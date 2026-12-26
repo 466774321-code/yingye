@@ -468,6 +468,7 @@ function compileLayers(input,projectData={},dest={}){
     if(l.type==='model3d'&&!l.model&&!headphones) throw Error('请嵌入本地 GLB 模型')
     if(l.type==='model3d'&&l.model){
       modelAngles(l.model.rotation)
+      modelTools.checkLighting(l.model.lighting)
       const {poster,data,unit,offset}=l.model
       if(!validPhoto(poster)||!/^Z2xURg[A-Za-z0-9+/=]+$/.test(data)||!positive(unit)||!Array.isArray(offset)||offset.length!==3||!offset.every(Number.isSafeInteger)) throw Error('请载入有效 GLB')
     }

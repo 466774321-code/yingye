@@ -107,13 +107,25 @@ npm run film -- 工程.json 成片.mp4 1280 25 --actions=动作.json --cues=字�
 
 ### 三维模型的预览分辨率
 
+「调整 3D 姿态 → 模型布光」提供三种选择。新导入的 GLB 默认使用柔光棚拍。早期工程沿用经典布光，除非你手动修改。
+
+| 界面 | `model.lighting` | 适用场景 |
+| --- | --- | --- |
+| 经典 | `classic` 或省略 | 延续原来的两盏方向光和半球光 |
+| 柔光棚拍 | `studio` | 浅色背景、产品和工业零件。宽面反射便于看清金属弧面和磨砂边缘 |
+| 冷暖侧光 | `orbit` | 深色背景、轮廓展示。侧面以蓝白光照亮，背面以暖光勾边 |
+
+两种新布光在本地生成环境反射，并计算主光阴影。转动模型时高光会随法线和粗糙度变化。保留 GLB 内的原始网格、材质与贴图。想展示金属和电池板的差异，应在模型中分别定义金属度、粗糙度和表面纹理。
+
+导出后，PowerPoint 获得可旋转的 GLB、环境光、三盏点光和一张兼容预览。映页按文件里的光源参数识别两套预设。物理材质、反射和阴影由各播放器自行渲染，无法保证逐像素一致。前后页使用同一个 GLB、同一套布光和同一个 `morph` 名称时，映页在切换中连续计算三维角度。切换布光时采用两张预览过渡。
+
 选中三维模型，打开「调整 3D 姿态」，填写「预览边长 px」。拖动时仍使用 900 像素的交互画面。应用姿态时，映页按指定边长重新渲染方形 PNG，供静态画布、导出图片和无法显示三维模型的阅读器使用。模型几何和材质保持原样。
 
 边长可取 256 至 4096 的整数。新模型默认为 900。近景可试 2048，高分辨率会增加显存使用和文件大小。复制转面和回读未改动的 PPTX 后，映页沿用已有方形预览的有效边长。浏览器接口可这样使用。
 
 ~~~js
 const layer = slide.layers.find(l => l.type === 'model3d')
-layer.model = await Yingye.poseModel(layer.model, {x: 40, y: 25, z: 38}, {posterSize: 2048})
+layer.model = await Yingye.poseModel(layer.model, {x: 40, y: 25, z: 38}, {posterSize: 2048, lighting: 'orbit'})
 ~~~
 
 ### 组合自动排版
@@ -372,6 +384,7 @@ npm run plan -- 工程.json --roundtrip --verify=实际成稿.pptx --out=.build/
 npm run check:examples
 ~~~
 
+- 报告中的 `summary.fonts` 统计名称与文件字节均保持不变的内嵌字体。丢失、新增或替换字库会产生 `EMBEDDED_FONT_CHANGED`。三维模型预设光源改变时，报告用 `MODEL_LIGHT_CHANGED` 定位对象。
 - 报告按页和对象核对母版标识、正文、讲稿、数值、双向链接、触发器、主动画和媒体。图表按系列引用检查内嵌工作簿的单列范围、缓存值、空值和零。支持映页生成的工作簿。外部表格、跨列引用和多层分类标签未纳入支持范围。
 - 仍可见的外观近似、局部图片和网页封面各自标明。报告不含正文、讲稿、网页代码与媒体载荷。检查范围内无硬错误时 `ok` 为 true。像素、放映行为与实际字体需要另行复测。
 - 对未被外部修改的文本框，映页可恢复软折行与作者换行的区别。对未改动的图片与 3D 预览，可恢复取景框和焦点。若其他软件改变对象、清除扩展或调整框尺寸，以实际文稿为准。
@@ -570,7 +583,7 @@ npm run plan -- source.json --suggest-layout --pages=1,3 --margin=24 --gap=12 --
 - 单个效果使用 animation，多个效果使用 animations 数组。type 支持 appear、fade、rise、left、zoom、wipe、move、spin、scale、fadeOut、wipeOut、hide。可用 order 控制跨对象顺序。网页输入用 data-effects 传入 JSON 数组。trigger 可填 click、with、after。delay、duration 和自动翻页停留 advance 的单位为毫秒。页面 transition 支持 none、fade、push、wipe、morph。映页会按[微软平滑切换说明](https://support.microsoft.com/zh-cn/powerpoint/morph-transition-tips-and-tricks)使用 !! 名称匹配，并给不支持该扩展的阅读器写入淡入备选。
 - 智能平衡 balanced 保留文字、组合、路径、形状、渐变、阴影、图片裁剪、图表及其工作簿、表格、部分数学公式和 GLB 模型。倾斜形状可转换为路径。复杂透视、组合裁剪、混合和背景模糊可能仅将相关对象或组转为图片。编辑优先 edit 会舍弃无法映射的效果。视觉优先 visual 还可能将径向渐变、模糊、艺术字和图表转为图片。可用单层 exportAs 指定 native 或 image。
 - 检查报告按末级对象计数。原生图片可替换、移动和重新裁剪，图片内部的像素无法单独编辑。原始文件会随裁剪图嵌入，请预先移除不希望他人恢复的内容。GLB 另附静态预览，浏览器旋转需要 WebGL。公式只支持分式、根式、上下标和部分希腊字母等常用语法。
-- 字体优先用播放电脑已有的字体。可载入 TTF、OTF、WOFF 和 WOFF2 预览。检查面板可为通过嵌入标记检查的静态 TTF 或 OTF 勾选嵌入，采用[字体部件](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/ea097c57-5794-4624-b08e-017b47051b1d)及 [EOT](https://www.w3.org/submissions/EOT/) 格式保存完整文件。工程 JSON 包含导入字体，请自行确认分享授权。字体替换、播放器版本与渲染差异会影响文字位置、渐变、动效和模型显示，正式放映前请在目标设备检查。
+- 字体优先用播放电脑已有的字体。可载入 TTF、OTF、WOFF 和 WOFF2 预览。检查面板可为通过嵌入标记检查的静态 TTF 或 OTF 勾选嵌入，采用[字体部件](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/ea097c57-5794-4624-b08e-017b47051b1d)及 [EOT](https://www.w3.org/submissions/EOT/) 格式保存完整文件。映页可从 PPTX 恢复由本引擎写出的未压缩完整字库，并核对字体名称、字形、嵌入标记与浏览器解码结果。子集、同名字体的多种字形、受限字体和无法识别的部件保留文字与字体名称，并在导入时提示。工程 JSON 包含导入字体，请自行确认分享授权。字体替换、播放器版本与渲染差异会影响文字位置、渐变、动效和模型显示，正式放映前请在目标设备检查。
 
 ## 组件与母版
 

@@ -29,18 +29,75 @@ function orientedGlb(buffer,center,rotation){
   view.setUint32(8,bytes.length,true);view.setUint32(12,padded,true)
   return bytes.buffer
 }
-export async function openModel(buffer){
+// Linear RGB, intensity and light position, in the camera's reference frame.
+// The Office writer uses the same directions and colours for its point lamps.
+export const lightRigs={
+  studio:{ambient:[.86,.91,1,.28],exposure:1.12,environment:.84,lamps:[
+    [1,.915,.82,2.2,-1.65,1.9,2.1],
+    [.56,.72,1,.7,2,.1,1.2],
+    [.82,.9,1,2.8,1.5,1.1,-2]
+  ]},
+  orbit:{ambient:[.46,.58,1,.12],exposure:1.05,environment:.56,lamps:[
+    [.76,.88,1,3.1,-1.8,1.25,1.4],
+    [.29,.5,1,.48,.56,-1.5,.92],
+    [1,.42,.12,6,1.44,.83,-1.5]
+  ]}
+}
+export function checkLighting(name='classic'){
+  if(name!=='classic'&&!Object.hasOwn(lightRigs,name))throw Error('请选择有效的 3D 布光')
+  return name
+}
+// An offline HDR light tent. Reflections are prefiltered by Three.js for
+// each roughness level. The background stays transparent for composition.
+function lightTent(name){
+  const w=512,h=w/2,pixels=new Uint16Array(w*h*4)
+  const warm=name==='orbit'
+  const panels=[
+    [-.81,.69,.75,.62,.37,5.2,5.7,6.2],
+    [.95,.25,.27,.125,.74,2.4,3.2,5.7],
+    [-.34,.07,-1,.08,.72,1.7,2.8,5.5],
+    [.47,.89,-.65,.79,.14,...(warm?[15,5.1,1.12]:[6,5.9,5.2])],
+    [-.61,-.46,.07,.72,.05,2.3,2.9,4.1],
+    [.44,-.21,-.66,.61,.07,...(warm?[10,2.1,.32]:[3.6,3,2.5])]
+  ].map(([x,y,z,w,h,...radiance])=>{
+    const dir=new T.Vector3(x,y,z).normalize()
+    const right=new T.Vector3(z,0,-x).normalize()
+    return {dir,right,up:new T.Vector3().crossVectors(dir,right),w,h,radiance}
+  })
+  const v=new T.Vector3(),color=[0,0,0]
+  let at=0
+  for(let i=0;i<h;i++){
+    const latitude=((i+.5)/h-.5)*Math.PI
+    const y=Math.sin(latitude),radius=Math.cos(latitude)
+    for(let j=0;j<w;j++){
+      const phi=((j+.5)/w-.5)*2*Math.PI
+      v.set(radius*Math.cos(phi),y,radius*Math.sin(phi))
+      const level=(warm?.019:.085)+Math.max(0,y)*(warm?.13:.33)
+      color[0]=level*.81;color[1]=level*.9;color[2]=level
+      for(const p of panels){
+        const depth=v.dot(p.dir)
+        if(depth<=0)continue
+        const edge=Math.max(Math.abs(v.dot(p.right))/p.w,Math.abs(v.dot(p.up))/p.h)/depth
+        const strength=1-T.MathUtils.smoothstep(edge,.87,1.07)
+        for(let k=0;k<3;k++)color[k]+=p.radiance[k]*strength
+      }
+      for(let k=0;k<3;k++)pixels[at++]=T.DataUtils.toHalfFloat(color[k])
+      pixels[at++]=0x3c00
+    }
+  }
+  const map=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.HalfFloatType)
+  map.mapping=T.EquirectangularReflectionMapping
+  map.minFilter=map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
+export async function openModel(buffer,{lighting='classic'}={}){
+  checkLighting(lighting)
   glbInfo(buffer)
   const {scene}=await new GLTFLoader().parseAsync(buffer,'')
   const group=new T.Group(),model=new T.Group(),world=new T.Scene()
   model.add(scene)
   group.add(model);world.add(group)
-  world.add(new T.HemisphereLight(0xffffff,0xb3b3d4,2))
-  const light=new T.DirectionalLight(0xfff5ed,2.5)
-  light.position.set(2,4,5)
-  world.add(light)
-  const rim=new T.DirectionalLight(0xd5e8ff,1.4)
-  rim.position.set(-3,1,-2);world.add(rim)
   const camera=new T.PerspectiveCamera(45,1,.01,10)
   camera.position.z=2.083
   camera.zoom=1.83
@@ -55,7 +112,52 @@ export async function openModel(buffer){
   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true})
   const previewSize=900
   renderer.setSize(previewSize,previewSize,false)
-  let last
+  const lamps=new T.Group(),environments=new Map()
+  world.add(lamps)
+  let last,preset
+  function setLighting(name='classic'){
+    checkLighting(name)
+    if(name===preset)return
+    const rig=lightRigs[name]
+    for(const lamp of lamps.children)lamp.shadow?.dispose()
+    lamps.clear()
+    if(rig){
+      if(!environments.has(name))environments.set(name,lightTent(name))
+      world.environment=environments.get(name)
+      world.environmentIntensity=rig.environment
+      renderer.toneMapping=T.ACESFilmicToneMapping
+      renderer.toneMappingExposure=rig.exposure
+      const [r,g,b,power]=rig.ambient
+      lamps.add(new T.AmbientLight(new T.Color(r,g,b),power))
+      rig.lamps.forEach(([r,g,b,power,x,y,z],i)=>{
+        const light=new T.DirectionalLight(new T.Color(r,g,b),power)
+        light.position.set(x,y,z)
+        if(!i){
+          light.castShadow=true
+          light.shadow.mapSize.set(1536,1536)
+          Object.assign(light.shadow.camera,{left:-.48,right:.48,top:.48,bottom:-.48,near:.1,far:6})
+          light.shadow.camera.updateProjectionMatrix()
+          light.shadow.bias=-.00008;light.shadow.normalBias=.00065
+        }
+        lamps.add(light)
+      })
+    }else{
+      world.environment=null
+      renderer.toneMapping=T.NoToneMapping;renderer.toneMappingExposure=1
+      const key=new T.DirectionalLight(0xfff5ed,2.5),rim=new T.DirectionalLight(0xd5e8ff,1.4)
+      key.position.set(2,4,5);rim.position.set(-3,1,-2)
+      lamps.add(new T.HemisphereLight(0xffffff,0xb3b3d4,2),key,rim)
+    }
+    renderer.shadowMap.enabled=!!rig
+    renderer.shadowMap.type=T.PCFSoftShadowMap
+    scene.traverse(node=>{
+      if(node.isMesh)node.castShadow=node.receiveShadow=!!rig
+    })
+    preset=name
+    const angles=last||[0,0,0]
+    last=undefined
+    draw(...angles)
+  }
   function draw(yaw=0,pitch=0,roll=0){
     if(last&&last[0]===yaw&&last[1]===pitch&&last[2]===roll)return
     last=[yaw,pitch,roll]
@@ -76,7 +178,8 @@ export async function openModel(buffer){
         throw Error('设备无法生成当前尺寸的 3D 预览，请减小边长')
       const poster=renderer.domElement.toDataURL()
       if(!poster.startsWith('data:image/png;base64,'))throw Error('生成 3D 预览失败，请减小边长')
-      return {poster,unit,offset:center.toArray().map(n=>Math.round(-n*unit*36000000))}
+      return {poster,unit,offset:center.toArray().map(n=>Math.round(-n*unit*36000000)),
+        ...(preset==='classic'?{}:{lighting:preset})}
     }finally{
       if(size!==previewSize){
         renderer.setSize(previewSize,previewSize,false)
@@ -85,6 +188,8 @@ export async function openModel(buffer){
     }
   }
   function dispose(){
+    for(const lamp of lamps.children)lamp.shadow?.dispose()
+    for(const map of environments.values())map.dispose()
     scene.traverse(obj=>{
       obj.geometry?.dispose()
       const mats=Array.isArray(obj.material)?obj.material:[obj.material]
@@ -95,10 +200,10 @@ export async function openModel(buffer){
     })
     renderer.dispose();renderer.forceContextLoss()
   }
-  draw()
-  return {canvas:renderer.domElement,draw,dispose,result,save:()=>orientedGlb(buffer,center,group.quaternion)}
+  try{setLighting(lighting)}catch(e){dispose();throw e}
+  return {canvas:renderer.domElement,draw,setLighting,dispose,result,save:()=>orientedGlb(buffer,center,group.quaternion)}
 }
-export async function prepareModel(buffer){
-  const viewer=await openModel(buffer)
+export async function prepareModel(buffer,options){
+  const viewer=await openModel(buffer,options)
   try{return viewer.result()}finally{viewer.dispose()}
 }

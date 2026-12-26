@@ -77,7 +77,7 @@ async function markPictureFrame(shape,marker,l,cache,converted){
   const input=imageFor(l),src=converted.get(input)??input
   if(!src)return
   const {x,y,w,h,fit,focusX,focusY}=l
-  const info=JSON.stringify({v:1,x,y,w,h,fit,focusX,focusY})
+  const info=JSON.stringify({v:1,x,y,w,h,fit,focusX,focusY,...(l.bleed?{bleed:true}:{})})
   const hash=await pictureStamp(shape,info,src,cache)
   if(hash){marker.setAttribute('frame',info);marker.setAttribute('frameStamp',hash)}
 }
@@ -86,9 +86,10 @@ async function recoverPictureFrame(shape,nv,b,src,cache){
   if(!info||info.length>1024||!globalThis.crypto?.subtle)return b
   try{
     if(await pictureStamp(shape,info,src,cache)!==attr(marker,'frameStamp'))return b
-    const {v,x,y,w,h,fit,focusX,focusY}=JSON.parse(info)
+    const {v,x,y,w,h,fit,focusX,focusY,bleed}=JSON.parse(info)
     if(v!==1||![x,y,w,h].every(Number.isFinite)||!positive(w)||!positive(h)||![undefined,'cover','contain'].includes(fit)||!unit(focusX??.5)||!unit(focusY??.5))return b
     const result={...b,x,y,w,h,fit,focusX,focusY}
+    if(bleed===true)result.bleed=true
     delete result.crop
     return result
   }catch{return b}
