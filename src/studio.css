@@ -114,11 +114,23 @@ dialog{width:min(680px,95vw);max-height:95dvh;box-shadow:0 24px 80px #16193230;p
 dialog::backdrop{background:#10152a54;backdrop-filter:blur(3px)}
 .dialogTitle,.prompt{margin-bottom:14px}
 #json{height:40dvh;margin:14px 0 6px}
-#feedbackScope,#patchPage{width:auto}
+#feedbackScope,#patchPage{width:auto;max-width:100%}
 #patchReview{width:min(1100px,96vw)}
+.patchTools{gap:16px;flex-wrap:wrap}
+.patchTools label{margin:0;flex-direction:row;align-items:center;cursor:pointer}
+#patchSummary{color:var(--accent);font-weight:600}
 .patchPair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin:14px 0}
-.patchPair img{width:100%;display:block;aspect-ratio:16/9;background:#eef0f5;border-radius:5px;margin-top:6px;box-shadow:0 0 0 1px var(--line)}
+.patchFrame{position:relative;overflow:hidden;background:#eef0f5;border-radius:5px;margin-top:6px;box-shadow:0 0 0 1px var(--line)}
+.patchFrame img{width:100%;display:block;aspect-ratio:16/9}
+.patchFrame span{position:absolute;outline:2px solid currentColor;background:color-mix(in srgb,currentColor 7%,transparent);color:#bb4813;box-shadow:0 0 0 3px #ffffffb0}
+#patchNext+div span{color:#087664}
+.patchFrame span::before{content:attr(data-number);position:absolute;right:0;bottom:0;background:currentColor;font:600 11px/16px Arial;padding:0 3px;min-width:10px;text-align:center;-webkit-text-fill-color:white}
+#patchReview:not(:has(#patchOutline:checked)) .patchFrame span{display:none}
+#layoutOptions{margin:12px 0}
+#layoutMessage{overflow-wrap:anywhere}
+#layoutMessage details{max-height:180px;overflow:auto}
 #patchList{max-height:18vh;overflow:auto;font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+#patchList.numbered{padding:0;list-style:none;font-variant-numeric:tabular-nums}
 #patchInfo,#patchConvert{margin:12px 0;line-height:1.7}
 #patchChoice{width:auto;height:auto}
 #patchErr{color:#ae331c;overflow-wrap:anywhere}

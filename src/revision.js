@@ -6,42 +6,55 @@ function revisionLocks(p,index,scene=pageAt(p,index),nodes=nodesOf(scene)){
   const targets=new Set((slide.interactions||[]).flatMap(actionIds))
   const locks=new Map()
   for(const binding of p.bindings||[])if(binding?.slideId===slide.id)locks.set(binding.objectId,'数据绑定')
+  for(const {layer:l} of nodes)if(l.type==='line')for(const id of [l.from,l.to])if(id)locks.set(id,'连接线端点')
   for(const {layer:l,parentId} of nodes){
     const reason=locks.get(parentId)||locks.get(l.id)||(l.master?'母版':l.locked?'已锁定':
       !l.opacity?'已隐藏':l.component?'组件实例':l.jump||l.href||targets.has(l.id)?'点击与链接':
       layerEffects(l).length||l.morph?'动画或跨页匹配':
       ['webview','model3d','media','chart','formula','table','line'].includes(l.type)?'数据、媒体或关联对象':'')
     if(reason)locks.set(l.id,reason)
-    if(l.type==='line')for(const id of [l.from,l.to])if(id)locks.set(id,'连接线端点')
   }
   return locks
 }
 function revisionKey(value){
   return value&&typeof value==='object'&&!Array.isArray(value)
 }
-function checkIssueIncrease(p,next,index,ids){
-  const list=doc=>[...detectOverflow(doc,index),...detectOverlap(doc,index)].filter(x=>(x.ids||[x.id]).some(id=>ids.has(id)))
-  const old=list(p),after=list(next)
+function checkIssueIncrease(nodes,dest,index,ids){
+  const list=map=>[...overflowProblems(map.values()),...overlapProblems(map.values())].filter(x=>(x.ids||[x.id]).some(id=>ids.has(id)))
   const key=i=>JSON.stringify([i.type,...(i.ids||[i.id])])
-  for(const issue of after){
-    const prev=old.find(x=>key(x)===key(issue))
+  const old=new Map(list(nodes).map(x=>[key(x),x]))
+  for(const issue of list(dest)){
+    const prev=old.get(key(issue))
     if(!prev||issue.type==='overlap'&&issue.area.w*issue.area.h>prev.area.w*prev.area.h+1)throw Error('第 '+(index+1)+' 页修改产生新的版面问题。'+issue.message)
     if(issue.type==='text'){
-      const a=byId(pageAt(p,index).layers,issue.id),b=byId(pageAt(next,index).layers,issue.id)
+      const a=nodes.get(issue.id).layer,b=dest.get(issue.id).layer
       if(Math.max(0,issue.width-b.w)>Math.max(0,prev.width-a.w)+1||
         Math.max(0,issue.height-b.h)>Math.max(0,prev.height-a.h)+1)throw Error('文字溢出加重 '+issue.id)
     }
   }
 }
+// Compile each page once per side of a review, regardless of patch count.
+// Keep the scene nodes only on pages whose geometry will be compared.
+function revisionScenes(p,selected){
+  const stats=editabilityReport(p.mode??'balanced'),scenes=new Map()
+  const errors=inspect(p,(scene,index)=>{
+    if(scene.issues.length)return
+    countEditability(stats,scene,index,objectPolicies(scene.layers,stats.mode),false)
+    if(selected.has(p.slides[index].id))scenes.set(index,scene)
+  })
+  if(errors.length)throw Error(errors.join('\n'))
+  return {stats,scenes}
+}
 async function previewRevision(input,envelope){
-  const snapshot=copyTree(input),batch=copyTree(envelope)
+  const p=namedProject(input),batch=copyTree(envelope)
   if(!revisionKey(batch)||Object.keys(batch).some(k=>!['patches','baseRevision'].includes(k))||
     !Array.isArray(batch.patches)||!batch.patches.length||batch.patches.length>512)throw Error('需要 baseRevision 和 1 至 512 项 patches')
   const {baseRevision,patches}=batch
-  if(!/^[0-9a-f]{64}$/.test(baseRevision)||baseRevision!==await contentId(snapshot))
+  if(!/^[0-9a-f]{64}$/.test(baseRevision)||baseRevision!==await snapshotId({theme:'pine',...p}))
     throw Error('STALE_REVISION 工程版本已变化，请基于最新反馈包重新修改')
-  await prepareFonts(snapshot)
-  const p=prepareProject(snapshot)
+  await prepareFonts(p)
+  const selected=new Set(patches.map(v=>v?.slideId))
+  const {stats:before,scenes}=revisionScenes(p,selected),next=copyTree(p)
   const indexes=new Map(p.slides.map((s,i)=>[s.id,i]))
   const plans=new Map(),changes=[],conversions=[]
   for(const patch of patches){
@@ -49,11 +62,15 @@ async function previewRevision(input,envelope){
       !indexes.has(patch.slideId)||!triggerKey(patch.id)||!revisionKey(patch.changes))throw Error('请检查每项修改的 slideId、id 和 changes')
     const {id,slideId}=patch,index=indexes.get(slideId),s=p.slides[index]
     if(!plans.has(index)){
-      const scene=pageAt(p,index)
-      plans.set(index,{scene,locks:revisionLocks(p,index,scene),ids:new Set(),nodes:new Map(nodesOf(scene).map(n=>[n.layer.id,n]))})
-      if(s.type!=='canvas')conversions.push({index,slideId,type:s.type||'auto'})
+      const scene=scenes.get(index),list=nodesOf(scene),targets=new Map()
+      if(s.type!=='canvas'){
+        conversions.push({index,slideId,type:s.type||'auto'})
+        next.slides[index]=asCanvas(s,index,p)
+      }
+      walk(next.slides[index].layers,l=>targets.set(l.id,l))
+      plans.set(index,{targets,locks:revisionLocks(p,index,scene,list),ids:new Set(),nodes:new Map(list.map(n=>[n.layer.id,n]))})
     }
-    const {nodes,locks,ids}=plans.get(index)
+    const {nodes,locks,ids,targets}=plans.get(index)
     const layer=nodes.get(id)?.layer
     if(ids.has(id))throw Error('同一对象请合并为一项修改 '+id)
     if(!layer||!['text','rect','ellipse','path','image'].includes(layer.type)||locks.has(id))
@@ -61,16 +78,16 @@ async function previewRevision(input,envelope){
     const entries=Object.entries(patch.changes)
     if(!entries.length||entries.some(([key,v])=>!revisionFields.includes(key)||!Number.isFinite(v)||Math.abs(v)>20000||(['w','h'].includes(key)&&v<=0)))
       throw Error('排版修改只允许有限数值 x、y、w、h，宽高必须大于零')
-    if(s.type==='canvas'&&!byId(s.layers,id))throw Error('无法直接回写对象 '+id)
+    if(!targets.has(id)||targets.get(id).locked)throw Error('无法直接回写对象 '+id)
+    Object.assign(targets.get(id),patch.changes)
     ids.add(id)
     changes.push({index,id,slideId,changes:patch.changes,from:Object.fromEntries(entries.map(([k])=>[k,layer[k]]))})
   }
-  const next=applyPatches(p,changes)
-  const before=getEditability(p),after=getEditability(next)
+  const {stats:after,scenes:updated}=revisionScenes(next,selected)
   if(after.text.editable<before.text.editable||after.text.total!==before.text.total||after.raster>before.raster)
     throw Error('排版修改可能损失可编辑对象')
   for(const [index,{ids,nodes,locks}] of plans){
-    const dest=new Map(nodesOf(pageAt(next,index)).map(n=>[n.layer.id,n]))
+    const dest=new Map(nodesOf(updated.get(index)).map(n=>[n.layer.id,n]))
     for(const [id,node] of nodes){
       const now=dest.get(id)
       if(!now||now.layer.type!==node.layer.type||node.layer.text!==now.layer.text||node.layer.jump!==now.layer.jump||node.layer.href!==now.layer.href)
@@ -85,7 +102,7 @@ async function previewRevision(input,envelope){
         if(future.w*future.h>old.w*old.h+1)throw Error('可能遮挡受保护对象 '+other)
       }
     }
-    checkIssueIncrease(p,next,index,ids)
+    checkIssueIncrease(nodes,dest,index,ids)
   }
   if(next.delivery)enforceDelivery(next,'pptx')
   return {project:next,baseRevision,changes,conversions,editableText:after.text.editable}
@@ -108,50 +125,6 @@ function feedbackProperties(layer){
   const keys=['type','x','y','w','h','color','rotate','font','size','bold','leading','spacing',
     'opacity','align','valign','wrap','fillOpacity','radius','italic','fit','exportAs','viewW','viewH','writingMode']
   return Object.fromEntries(keys.filter(k=>['string','number','boolean'].includes(typeof layer[k])).map(k=>[k,layer[k]]))
-}
-
-// Propose only a larger box for an overflowing text layer. Never shrink
-// font sizes or detach an HTML layout, a component or a data source.
-async function suggestLayout(input=project,options={}){
-  const snapshot=copyTree(input),baseRevision=await contentId(snapshot)
-  await prepareFonts(snapshot)
-  const p=prepareProject(snapshot),patches=[],rejected=[]
-  for(const index of pageNumbers(p,options.pages)){
-    const s=p.slides[index]
-    const page=pageAt(p,index),locks=revisionLocks(p,index,page)
-    const nodes=new Map(nodesOf(page).map(n=>[n.layer.id,n]))
-    for(const issue of detectOverflow(p,index)){
-      if(issue.type!=='text')continue
-      const {id}=issue,{layer:l,parentId}=nodes.get(id)
-      const reason=locks.get(id)||(s.type!=='canvas'?'需要先转换为画布':
-        l.rotate||l.matrix||l.textPath||vertical(l)||l.warp||l.bleed||parentId?'组合或特殊排版需要人工检查':'')
-      if(reason){rejected.push({index,id,reason});continue}
-      const changes={}
-      if(issue.width>l.w+1)changes.w=Math.ceil(issue.width)+2
-      if(issue.height>l.h+1)changes.h=Math.ceil(issue.height)+2
-      if(!Object.keys(changes).length)continue
-      if(changes.w&&l.align!=='left')changes.x=l.x-(changes.w-l.w)*(l.align==='center'?.5:1)
-      if(changes.h&&['middle','bottom'].includes(l.valign))changes.y=l.y-(changes.h-l.h)*(l.valign==='middle'?.5:1)
-      const candidate={...l,...changes}
-      if(candidate.x<0||candidate.y<0||candidate.x+candidate.w>W||candidate.y+candidate.h>H){
-        rejected.push({index,id,reason:'扩展后的文字框将超出画布'});continue
-      }
-      const patch={slideId:s.id,id,changes}
-      const covering=Array.from(nodes.values()).find(n=>{
-        if(n.layer.id===id||!n.layer.opacity||n.layer.type==='group')return false
-        const a=intersect(l,n.box),b=intersect(candidate,n.box)
-        if(b.w*b.h<=a.w*a.h+1)return false
-        // A plain, lower-layer full background may remain behind the text.
-        const bg=['rect','image'].includes(n.layer.type)&&page.layers.indexOf(n.layer)<page.layers.indexOf(l)&&
-          !n.parentId&&!locks.has(n.layer.id)&&a.w*a.h>=l.w*l.h-.1&&b.w*b.h>=candidate.w*candidate.h-.1
-        return !bg
-      })
-      if(covering){rejected.push({index,id,reason:'可能与 '+covering.layer.id+' 相交'});continue}
-      patches.push(patch)
-      break
-    }
-  }
-  return {proposal:{baseRevision,patches},rejected}
 }
 
 // Estimate one bounded translation for a single isolated text box. A
@@ -193,7 +166,7 @@ async function refineLayout(input,renderer,options={}){
   const {maxChanges=p.slides.length,minGain=.02,threshold=28}=options
   if(!Number.isInteger(maxChanges)||maxChanges<0||!Number.isFinite(minGain)||minGain<0||minGain>255||
     !Number.isFinite(threshold)||threshold<0||threshold>255)throw Error('修改上限、最小改善量或差异阈值无效')
-  const {proposal,rejected}=options.proposal?{proposal:copyTree(options.proposal),rejected:[]}:await suggestLayout(original,options)
+  const {proposal,rejected}=options.proposal?{proposal:copyTree(options.proposal),rejected:[]}:await suggestLayout(original,{pages:options.pages,maxMove:0})
   if(options.proposal)await previewRevision(original,proposal)
   const pages=new Map(p.slides.map((s,i)=>[s.id,i]))
   const focusBoxes={},selection=new Map()

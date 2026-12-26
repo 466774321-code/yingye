@@ -4,7 +4,7 @@ const path=require('node:path')
 const {withStudio}=require('./browser.cjs')
 const {validateCapture}=require('./capture.cjs')
 async function main(){
-  const flags={},options={}
+  const flags={},options={},layout={}
   let input
   for(const arg of process.argv.slice(2)){
     if(arg==='--require-interactive')options.requireInteractive=true
@@ -14,6 +14,12 @@ async function main(){
     else if(arg==='--roundtrip')flags.roundtrip=true
     else if(arg==='--prepare')flags.prepare=true
     else if(arg==='--suggest-layout')flags.suggest=true
+    else if(arg==='--layout-report')flags.layoutReport=true
+    else if(/^--pages=\d+(,\d+)*$/.test(arg))layout.pages=arg.slice(8).split(',').map(n=>Number(n)-1)
+    else if(/^--(margin|gap|max-move|max-changes)=(\d*\.?\d+)$/.test(arg)){
+      const [key,value]=arg.slice(2).split('=')
+      layout[key.replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=Number(value)
+    }
     else if(/^--(target|mode|state|out|verify|evidence)=(.+)$/.test(arg)){
       const i=arg.indexOf('='),key=arg.slice(2,i)
       ;(['target','mode','state'].includes(key)?options:flags)[key]=arg.slice(i+1)
@@ -22,7 +28,8 @@ async function main(){
   }
   if(!input&&!flags.catalog&&!flags.verify)throw Error('用法 npm run plan -- 工程.json [--target=pptx] [--verify=成稿.pptx] [--out=报告.json]，或使用 --capabilities')
   if(flags.roundtrip&&(!input||flags.catalog||flags.prepare||flags.suggest||!['pptx','officeBundle'].includes(options.target??'pptx')))throw Error('--roundtrip 需要工程文件，目标请选择 pptx 或 officeBundle')
-  if(flags.suggest&&(!input||flags.prepare||flags.catalog||flags.verify))throw Error('--suggest-layout 请单独指定输入工程')
+  if((flags.layoutReport||Object.keys(layout).length)&&!flags.suggest)throw Error('排版约束和 --layout-report 需要配合 --suggest-layout')
+  if(flags.suggest&&(!input||flags.prepare||flags.catalog||flags.verify||Object.keys(options).length))throw Error('--suggest-layout 请单独指定输入工程和排版约束')
   if(flags.prepare&&(!input||flags.verify||flags.catalog))throw Error('--prepare 需要单独提供一个输入工程')
   if(flags.catalog&&(input||flags.verify))throw Error('--capabilities 无需输入工程或成稿')
   if(flags.evidence&&!flags.verify)throw Error('--evidence 需要配合 --verify')
@@ -34,7 +41,7 @@ async function main(){
     catch(e){console.error(e.message);process.exitCode=2;return}
   }
   const payload={options,raw:input?fs.readFileSync(input,'utf8'):null,catalog:flags.catalog,prepare:flags.prepare,suggest:flags.suggest,roundtrip:flags.roundtrip,
-    evidence}
+    evidence,layout,layoutReport:flags.layoutReport}
   const data=await withStudio(async page=>{
     if(flags.verify){
       await page.evaluate(()=>{
@@ -44,11 +51,14 @@ async function main(){
       })
       await page.locator('#verifyFile').setInputFiles(path.resolve(flags.verify))
     }
-    return page.evaluate(async({raw,options,catalog,prepare,suggest,roundtrip,evidence})=>{
+    return page.evaluate(async({raw,options,catalog,prepare,suggest,roundtrip,evidence,layout,layoutReport})=>{
       if(catalog)return Yingye.capabilities(options.target)
       const project=raw==null?null:Yingye.parse(raw)
       if(prepare)return Yingye.prepareProject(project)
-      if(suggest)return (await Yingye.suggestLayout(project)).proposal
+      if(suggest){
+        const result=await Yingye.suggestLayout(project,layout)
+        return layoutReport?result:result.proposal
+      }
       const plan=project?Yingye.planExport(Yingye.prepareProject(project),options):undefined
       const file=document.getElementById('verifyFile')?.files[0]
       if(roundtrip&&plan?.canExport)plan.roundTrip=await Yingye.auditRoundTrip(project,file,options)

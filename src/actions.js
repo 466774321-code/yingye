@@ -160,7 +160,58 @@ $('feedback').onclick=async()=>{
   }catch(e){$('err').textContent=e.message}
   finally{b.disabled=false}
 }
-async function showPatchReview(original,data){
+const layoutLabels={text:'文字溢出',bounds:'超出页面',margin:'页边距不足',overlap:'文字重叠'}
+function layoutPanel(ticket){
+  const area=node('div',ed)
+  const options=node('details',area)
+  options.id='layoutOptions'
+  node('summary',options,'文字排版设置')
+  const grid=row(options,'numbers')
+  const scope=field(grid,'检查范围','select','current',null,{values:{current:'仅本页',all:'整份文稿'}})
+  scope.id='layoutScope'
+  const fields=['margin','gap','maxMove'].map((k,i)=>{
+    const input=field(grid,['页边距','重叠时留白','移动上限'][i],'number',[0,8,64][i],null,{min:0,step:'any'})
+    input.id='layout'+k[0].toUpperCase()+k.slice(1)
+    return [k,input]
+  })
+  help('单位为像素。仅调整普通画布文字的位置和尺寸，保留原文和字号。',options)
+  const button=action(area,'预览文字修复',async()=>{
+    message.replaceChildren()
+    button.disabled=true
+    try{
+      const original=copyTree(project)
+      const settings=Object.fromEntries(fields.map(([k,v])=>[k,v.valueAsNumber]))
+      message.textContent='正在检查文字溢出、越界和重叠…'
+      const review=await suggestLayout(original,{...settings,pages:scope.value==='all'?undefined:[current]})
+      if(ticket!==reviewTicket)return
+      const {proposal,rejected}=review,n=proposal.patches.length
+      message.textContent=n?'可调整 '+n+' 个文字框。':rejected.length?'没有可以安全应用的修改。':'未发现需要调整的文字框。'
+      if(rejected.length){
+        const detail=node('details',message)
+        node('summary',detail,rejected.length+' 处需人工复核')
+        for(const r of rejected)help('第 '+(r.index+1)+' 页 · '+(r.ids||[r.id]).join(' / ')+' · '+layoutLabels[r.type]+'。'+r.reason,detail)
+      }
+      if(n)await showPatchReview(original,proposal,{ticket,pages:review.pages})
+    }catch(e){message.textContent=e.message}
+    finally{button.disabled=false}
+  },'full accent')
+  button.id='layoutSuggest'
+  const message=node('div',area)
+  message.id='layoutMessage'
+  message.setAttribute('role','status')
+}
+function patchHighlights(img,p,index,edits){
+  const overlay=img.nextElementSibling
+  overlay.replaceChildren()
+  if(!edits)return
+  const boxes=new Map(nodesOf(pageAt(p,index)).map(n=>[n.layer.id,n.box]))
+  for(const [i,c] of edits.entries()){
+    const {x,y,w,h}=boxes.get(c.id),mark=node('span',overlay)
+    mark.dataset.number=i+1
+    Object.assign(mark.style,{left:x/W*100+'%',top:y/H*100+'%',width:w/W*100+'%',height:h/H*100+'%'})
+  }
+}
+async function showPatchReview(original,data,layoutReview){
   const legacy=!Object.hasOwn(data,'baseRevision')
   let preview
   if(legacy){
@@ -170,48 +221,79 @@ async function showPatchReview(original,data){
       conversions:[...pages].filter(index=>original.slides[index].type!=='canvas').map(index=>({index}))}
   }else preview=await previewRevision(original,data)
   const {changes,conversions}=preview,dialog=$('patchReview'),select=$('patchPage')
-  const pages=[...new Set(changes.map(v=>v.index))]
-  $('patchInfo').textContent=(legacy?'旧版修改没有版本校验，可能更改文字、内容和样式。请逐项确认。':'工程版本一致。')+
+  const pages=[...new Set(changes.map(v=>v.index))],accepted=new Set(pages)
+  const include=$('patchInclude'),outline=$('patchOutline'),confirm=$('patchAccept')
+  $('patchTitle').textContent=layoutReview?'检查文字修复':'检查局部修改'
+  $('patchInfo').textContent=(layoutReview?'保留原文、字号和可编辑性。':legacy?'旧版修改没有版本校验，可能更改文字、内容和样式。请逐项确认。':'工程版本一致。')+
     ' 共 '+pages.length+' 页、'+changes.length+' 项修改。'+(conversions.length?'第 '+conversions.map(v=>v.index+1).join('、')+' 页将转为自由画布。':'')
   $('patchConvert').hidden=!conversions.length
   $('patchChoice').checked=false
   $('patchErr').textContent=''
-  $('patchAccept').disabled=!!conversions.length
-  $('patchChoice').onchange=()=>$('patchAccept').disabled=!$('patchChoice').checked
+  include.parentElement.hidden=!layoutReview||pages.length<2
+  outline.parentElement.hidden=!layoutReview
+  outline.checked=!!layoutReview
+  $('patchList').classList.toggle('numbered',!!layoutReview)
+  function selection(){
+    confirm.disabled=!accepted.size||!!conversions.length&&!$('patchChoice').checked
+    confirm.textContent=layoutReview?'应用 '+accepted.size+' 页修改':'应用全部修改'
+  }
+  selection()
+  $('patchChoice').onchange=selection
+  include.onchange=()=>{
+    if(include.checked)accepted.add(Number(select.value))
+    else accepted.delete(Number(select.value))
+    selection()
+  }
   select.replaceChildren()
   for(const index of pages)select.add(new Option('第 '+(index+1)+' 页　'+(original.slides[index].title||''),index))
   let ticket=0
   async function showPage(){
     const generation=++ticket,index=Number(select.value)
+    const report=layoutReview?.pages.find(p=>p.index===index)
+    include.checked=accepted.has(index)
+    $('patchSummary').textContent=report?'本页文字问题　'+report.before+' → '+report.after:''
     $('patchList').replaceChildren()
-    for(const c of changes.filter(c=>c.index===index)){
+    const edits=changes.filter(c=>c.index===index)
+    for(const [i,c] of edits.entries()){
       const value=v=>typeof v==='string'?v.slice(0,60):typeof v==='number'?Number(v.toFixed(3)):v===null?'删除':'内容变更'
-      const labels=Object.entries(c.changes).map(([k,v])=>k+' '+(c.from?value(c.from[k])+' → ':'')+value(v))
-      node('li',$('patchList'),c.id+'　'+labels.join('　'))
+      const labels=Object.entries(c.changes).map(([k,v])=>(report?{x:'横坐标',y:'纵坐标',w:'宽度',h:'高度'}[k]:k)+' '+(c.from?value(c.from[k])+' → ':'')+value(v))
+      const issue=report?.repairs.find(r=>r.id===c.id)?.issues
+      const title=issue?(i+1)+' · '+[...new Set(issue)].map(k=>layoutLabels[k]).join('、')+'　':''
+      node('li',$('patchList'),title+c.id+'　'+labels.join('　'))
     }
     for(const id of ['patchOriginal','patchNext'])$(id).removeAttribute('src')
     const [a,b]=await Promise.all([original,preview.project].map(p=>renderSlide(p,index,{width:960})))
     if(generation!==ticket)return
     $('patchOriginal').src=a;$('patchNext').src=b
+    patchHighlights($('patchOriginal'),original,index,report&&edits)
+    patchHighlights($('patchNext'),preview.project,index,report&&edits)
   }
   select.onchange=()=>showPage().catch(e=>$('patchErr').textContent=e.message)
   $('patchCancel').onclick=$('patchBack').onclick=()=>dialog.close()
-  $('patchAccept').onclick=async()=>{
+  async function accept(){
+    confirm.disabled=include.disabled=true
     try{
       if(conversions.length&&!$('patchChoice').checked)throw Error('请先确认转为自由画布')
+      const picked=changes.filter(c=>accepted.has(c.index))
+      const result=picked.length===changes.length?preview:await previewRevision(original,{
+        baseRevision:preview.baseRevision,patches:picked.map(({id,slideId,changes})=>({id,slideId,changes}))})
       if(await contentId(project)!==preview.baseRevision)throw Error('工程已变化，请重新生成修改预览')
-      if(!dialog.open)return
-      loadProject(preview.project,pages[0])
-      dialog.close();$('modal').close()
-      notify('已应用 '+changes.length+' 处修改，可整体撤销。')
+      if(!dialog.open||confirm.onclick!==accept)return
+      loadProject(result.project,picked[0].index)
+      dialog.close()
+      if($('modal').open)$('modal').close()
+      notify('已应用 '+picked.length+' 处修改，可整体撤销。')
     }catch(e){$('patchErr').textContent=e.message}
+    finally{if(confirm.onclick===accept){include.disabled=false;selection()}}
   }
+  confirm.onclick=accept
   dialog.onclose=()=>{
-    ticket++;select.onchange=null;$('patchAccept').onclick=null;dialog.onclose=null
-    for(const id of ['patchOriginal','patchNext'])$(id).removeAttribute('src')
+    ticket++;select.onchange=confirm.onclick=include.onchange=$('patchChoice').onchange=dialog.onclose=null
+    include.disabled=false
+    for(const id of ['patchOriginal','patchNext']){$(id).removeAttribute('src');$(id).nextElementSibling.replaceChildren()}
   }
   await showPage()
-  if($('modal').open)dialog.showModal()
+  if(layoutReview?layoutReview.ticket===reviewTicket:$('modal').open)dialog.showModal()
 }
 $('patch').onclick=async()=>{
   $('patch').disabled=true

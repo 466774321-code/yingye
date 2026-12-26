@@ -120,10 +120,14 @@
 <dialog id="patchReview" aria-labelledby="patchTitle">
   <div class="dialogTitle"><h2 id="patchTitle">检查局部修改</h2><button id="patchBack" class="ghost" aria-label="返回修改" data-icon="close"></button></div>
   <p id="patchInfo"></p>
-  <div class="row"><select id="patchPage" aria-label="查看改动页"></select></div>
+  <div class="row patchTools"><select id="patchPage" aria-label="查看改动页"></select>
+    <label hidden><input id="patchInclude" type="checkbox">采用本页修改</label>
+    <label hidden><input id="patchOutline" type="checkbox">标出文字框</label>
+    <span id="patchSummary" role="status"></span>
+  </div>
   <div class="patchPair">
-    <div><small>原稿</small><img id="patchOriginal" alt="修改前画面"></div>
-    <div><small>修改后</small><img id="patchNext" alt="修改后画面"></div>
+    <div><small>原稿</small><div class="patchFrame"><img id="patchOriginal" alt="修改前画面"><div aria-hidden="true"></div></div></div>
+    <div><small>修改后</small><div class="patchFrame"><img id="patchNext" alt="修改后画面"><div aria-hidden="true"></div></div></div>
   </div>
   <ul id="patchList"></ul>
   <label id="patchConvert" hidden><input type="checkbox" id="patchChoice">我同意将上述非画布页面转为自由画布，原网页排版将被替换。</label>
@@ -349,6 +353,7 @@
 <script src="delivery.js"></script>
 <script src="roundtrip.js"></script>
 <script src="revision.js"></script>
+<script src="layout-repair.js"></script>
 <script src="qa.js"></script>
 <script src="ui.js"></script>
 <script src="editor.js"></script>

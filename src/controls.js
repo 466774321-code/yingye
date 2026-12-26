@@ -993,6 +993,7 @@ async function reviewPanel(ticket){
   if(result.text.total)help('文字层中可整段编辑 '+result.text.editable+' / '+result.text.total+'。',area)
   help('图片和模型按原生图片、模型计数。组合按内部对象计数。',area)
   field(ed,'导出方式','select',result.mode,v=>project.mode=v,{values:{balanced:'智能平衡',edit:'编辑优先',visual:'视觉优先'},rebuild:true})
+  if(!errors.length)layoutPanel(ticket)
   deliveryPanel()
   if(project.fonts?.length){
     help('自定义字体保存在工程内。开启嵌入前请确认可随文件共享。未嵌入时，播放电脑需要安装该字体。')

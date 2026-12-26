@@ -93,39 +93,43 @@ function replaceStack(p,index,id,text){
 function detectOverlap(p=project,index=0){
   return overlapProblems(nodesOf(pageAt(p,index)))
 }
-function overlapProblems(nodes){
-  const problems=[],boxes=[]
-  for(const {layer:l,matrix} of nodes){
-    if(l.allowOverlap||l.opacity===0) continue
-    if(l.type==='text'){
-      let y=l.valign==='middle'?(l.h-l.textHeight)/2:l.valign==='bottom'?l.h-l.textHeight:0
-      if(l.pathParts){
-        for(const glyph of l.pathParts) boxes.push({id:l.id,label:layerTitle(l),...bounds(boxCorners(glyph,matrix))})
-        continue
-      }
-      if(vertical(l)){
-        for(const {x,y,row:r} of columnPositions(l))if(r.width)boxes.push({id:l.id,label:layerTitle(l),...bounds(boxCorners({x:x-r.size/2,y,w:r.size,h:r.width},matrix))})
-        continue
-      }
-      if(l.warp){boxes.push({id:l.id,label:layerTitle(l),...bounds(boxCorners({x:0,y:0,w:l.w,h:l.h},matrix))});continue}
-      for(const r of l.textRows){
-        const x=l.align==='center'?(l.w-r.width)/2:l.align==='right'?l.w-r.width:0
-        if(r.width>0) boxes.push({id:l.id,label:layerTitle(l),...bounds(boxCorners({x,y:y+(r.height-r.size)/2,w:r.width,h:r.size},matrix))})
-        y+=r.height
-      }
+// Use the same visible line boxes for diagnosis and placement. In particular,
+// a short line is not as wide as the paragraph's editable frame.
+function textInkBoxes({layer:l,matrix}){
+  const rects=[]
+  const area=box=>rects.push(bounds(boxCorners(box,matrix)))
+  if(l.pathParts){
+    for(const glyph of l.pathParts)area(glyph)
+  }else if(vertical(l)){
+    for(const {x,y,row:r} of columnPositions(l))if(r.width)area({x:x-r.size/2,y,w:r.size,h:r.width})
+  }else if(l.warp)area({x:0,y:0,w:l.w,h:l.h})
+  else{
+    let y=l.valign==='middle'?(l.h-l.textHeight)/2:l.valign==='bottom'?l.h-l.textHeight:0
+    for(const r of l.textRows){
+      const x=l.align==='center'?(l.w-r.width)/2:l.align==='right'?l.w-r.width:0
+      if(r.width>0)area({x,y:y+(r.height-r.size)/2,w:r.width,h:r.size})
+      y+=r.height
     }
   }
-  const seen=new Set()
-  for(let i=0;i<boxes.length;i++){
-    const a=boxes[i]
-    for(const b of boxes.slice(i+1)){
-      if(a.id===b.id||seen.has(a.id+'\n'+b.id)) continue
-      const area=intersect(a,b)
-      if(area.w>2&&area.h>2&&area.w*area.h>.06*Math.min(a.w*a.h,b.w*b.h)){
-        seen.add(a.id+'\n'+b.id)
-        problems.push({type:'overlap',ids:[a.id,b.id],area,message:a.label+' 与 '+b.label+' 可能重叠'})
-      }
-    }
+  return rects
+}
+function inkOverlap(a,b){
+  for(const u of a)for(const v of b){
+    if(Math.min(u.x+u.w,v.x+v.w)-Math.max(u.x,v.x)<=2||Math.min(u.y+u.h,v.y+v.h)-Math.max(u.y,v.y)<=2)continue
+    const hit=intersect(u,v)
+    if(hit.w*hit.h>.06*Math.min(u.w*u.h,v.w*v.h))return hit
+  }
+}
+function overlapProblems(nodes){
+  const problems=[],boxes=[],ignored=new Set()
+  for(const node of nodes){
+    const {layer:l,parentId}=node
+    if(l.allowOverlap||l.opacity===0||ignored.has(parentId)){ignored.add(l.id);continue}
+    if(l.type==='text')boxes.push({id:l.id,label:layerTitle(l),lines:textInkBoxes(node)})
+  }
+  for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+    const a=boxes[i],b=boxes[j],area=inkOverlap(a.lines,b.lines)
+    if(area)problems.push({type:'overlap',ids:[a.id,b.id],area,message:a.label+' 与 '+b.label+' 可能重叠'})
   }
   return problems
 }

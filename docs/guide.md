@@ -360,6 +360,37 @@ AI 应从 `inspect.json` 原样复制 `baseRevision` 和页面、对象的标识
 
 旧格式 `{"patches":[{"index":0,"id":"title","changes":{"size":64}}]}` 仍可人工预览、确认。它按从零开始的页序号修改，缺少版本约束，允许修改内容和样式。只使用可信来源的旧格式修改。
 
+### 预览文字修复
+
+选择「检查 → 预览文字修复」。默认检查本页。在「文字排版设置」中可以选择整份文稿。红框标记原位置，绿框标记候选位置。关闭「标出文字框」即可核对实际画面。多页结果可切换页码，取消勾选不想采用的页面，再一次应用。撤销会回到应用前的整份工程。
+
+映页在本地测量每一行文字。溢出时先按原来的左侧、居中、底边等对齐位置扩框。越界时尝试移回页内。文字重叠时优先固定图层顺序靠前的文字，尝试在原有阅读顺序上留出间隔。只改独立画布文字的坐标和尺寸，保留内容、字号和原有格式。新增低对比度风险会撤回该页建议。无法安全处理的位置会列入人工复核清单。
+
+组合、母版、数据绑定、动画、链接、叠字和特殊排版会保留。可以给刻意叠放的文字加 `allowOverlap:true`，或给需要延伸到页面外的文字加 `bleed:true`。网页和自动排版页请在源代码中修改，或自行转为自由画布后再检查。
+
+~~~js
+const p = Yingye.getProject()
+const result = await Yingye.suggestLayout(p, {
+  pages: [0, 2], margin: 24, gap: 12, maxMove: 48, maxChanges: 40
+})
+console.table(result.pages.map(({index, before, after}) => ({index, before, after})))
+console.table(result.rejected)
+if (result.proposal.patches.length) {
+  const preview = await Yingye.previewRevision(p, result.proposal)
+  console.table(preview.changes)
+  // 确认后对当前版本应用。接口返回副本，原工程不变。
+  const next = await Yingye.applyRevision(Yingye.getProject(), result.proposal)
+}
+~~~
+
+浏览器接口默认按页序处理全稿，`pages` 从 0 开始。默认页边距 `margin` 为 0，重叠避让时的间隔 `gap` 为 8 像素。`maxMove` 限制对齐锚点额外的移动距离，默认 64 像素。设为 0 可以只尝试原位扩框。每批 `maxChanges` 最多且默认 512 个对象。问题数只统计文字框溢出、越界、边距和文字间重叠。请结合预览判断设计意图。
+
+命令行的页码从 1 开始。以下命令生成可粘贴到「AI 设计 → 局部修改」的建议。若还要查看各页前后计数和跳过原因，加 `--layout-report`，取输出的 `proposal` 字段提交。空的 `patches` 无需提交。
+
+~~~sh
+npm run plan -- source.json --suggest-layout --pages=1,3 --margin=24 --gap=12 --max-move=48 --max-changes=40 --out=.build/suggestions.json
+~~~
+
 ## 交互网页与 PowerPoint 加载项
 
 ### 在一份文稿里放多个网页
@@ -562,6 +593,7 @@ const file = await api.exportPptx(next, {mode: 'balanced'})
 | renderSlide、renderOverview | 异步 PNG Data URL |
 | compareExport(p, index, actual) | 传入外部播放器实际渲染的 16∶9 PNG 或 JPEG Data URL，异步返回差异图、平均误差和改变比例 |
 | patchElement、applyPatches | 返回修改后的新工程，调用 preview 可应用到编辑器 |
+| suggestLayout、previewRevision、applyRevision | [生成文字修复建议](#预览文字修复)、预览或按版本应用排版修改 |
 | exportPptx、feedbackBundle | 异步返回 PPTX 或诊断 ZIP 的 Blob |
 | exportPptx(p, {office:{}}) | 返回交互 PPTX。未传 office 时，网页区域只保留封面 |
 | exportOfficeBundle(p, options) | 本机默认返回两文件 ZIP。full 设为 true 时保留开发文件。组织部署可传 baseUrl、storeType（EXCatalog 或 FileSystem）和共享路径 store |
