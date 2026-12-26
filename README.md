@@ -58,7 +58,7 @@ npm run build
 
 | 想做什么 | 选哪种导出 |
 | --- | --- |
-| 第一次在 Windows 电脑上交互放映 | 下载文稿和启动器。ZIP 内只有 `slides.pptx` 和 `Start-Windows.cmd`，需要允许内容加载项的桌面版 PowerPoint |
+| 第一次在 Windows 电脑上交互放映 | 下载文稿和启动器。ZIP 内只有 `slides.pptx` 和 `Start-Windows.cmd`，需要允许内容加载项的桌面版 PowerPoint。可[检查启动环境](docs/guide.md#启动诊断) |
 | 播放器已配置并运行 | 只下载交互 PPTX。文稿中保存每个网页的代码或网址 |
 | 用浏览器放映 | 交互 HTML。本地代码可离线运行，在线网址仍需联网 |
 | 只展示画面 | 普通 PPTX、静态阅览版或 PDF。网页区域显示封面 |

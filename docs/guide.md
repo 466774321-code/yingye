@@ -276,7 +276,7 @@ AI 应从 `inspect.json` 原样复制 `baseRevision` 和页面、对象的标识
 ~~~
 
 - 用 `url` 时省略 `html`、`css` 和 `javascript`。文稿保留网址，网页内容由原网站提供，可能随时间变化。请勿分享带访问令牌、口令或敏感查询参数的网址。
-- 打开工程、截取缩略图或导出时不会访问目标网站。预览或放映时，核对域名再点击「载入网页」。网页下方可重试或查看「无法显示？」。加载项本身仍需要访问播放器与 Office.js。
+- 打开工程、截取缩略图或导出时不会访问目标网站。预览或放映时，核对域名再点击「载入网页」。网页下方可重试、返回封面或查看「无法显示？」。断网时不请求目标网站。重试和返回封面只影响当前网页。加载项本身仍需要访问播放器与 Office.js。
 - 使用[网页嵌入策略](https://developer.mozilla.org/zh-CN/docs/Web/HTTP/Reference/Headers/X-Frame-Options)或 [frame-ancestors](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) 限制来源的网站可能拒绝显示。沙盒也限制登录、存储、表单与弹窗。请优先使用站方支持的嵌入地址。在线网页与本地网页可同页展示，两者独立操作。
 
 ### 在新电脑上试放映
@@ -291,6 +291,19 @@ AI 应从 `inspect.json` 原样复制 `baseRevision` 和页面、对象的标识
 所有网页共用 `https://localhost:3000/index.html`。服务仅监听本机回环地址，提供通用播放器及图标。每个网页对象独立保存自己的 [Office 设置](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/persisting-add-in-state-and-settings)。同页、跨页和多份文稿都可共用这个端口。已有播放器运行时，可直接打开后续的交互 PPTX。其他程序占用 3000 端口时请先处理端口冲突。
 
 结束放映后在启动窗口按 Ctrl+C。下次启动按回车继续，或输入 Y 重新配置。检测到本机开发证书过期时会提示重新配置。需要注销时先停止播放器，再启动并输入 U。开发证书可能被其他项目共用。确认无需保留后，可在有 npm 的终端中运行 `npx office-addin-dev-certs uninstall`。
+
+### 启动诊断
+
+在解压目录打开 PowerShell，运行 `.\Start-Windows.cmd --diagnose`。此模式不安装软件、不更改配置、不打开演示。未找到运行环境时返回 `RUNTIME_MISSING`。运行环境可用时输出一份 JSON 报告，退出码 0 表示本地检查通过，2 表示需要处理问题。
+
+| 报告代码 | 处理方法 |
+| --- | --- |
+| `CERT_MISSING`、`CERT_EXPIRED`、`CERT_INVALID` | 缺少证书、过期或本机密钥不匹配。获准后重新配置。遇到 `CERT_FUTURE` 先检查系统时间 |
+| `MANIFEST_MISSING`、`MANIFEST_STALE` | 缺少本地清单或内容与当前播放器不匹配，停止自己的旧播放器后重新配置 |
+| `PORT_FREE`、`REUSABLE` | 可启动，或可复用当前播放器。复用前核对本机 HTTPS 服务的播放器和运行库 |
+| `PORT_BUSY`、`PERMISSION` | 端口已被占用或系统拒绝访问。检查自己的启动器窗口和当前用户权限。诊断不会停止其他程序 |
+
+本地检查无法确认 Office 注册是否生效、组织策略能否放行或 Office.js 是否可达，这些字段保留为未验证。若加载项已显示错误码，`OFFICE_JS` 指向 Office.js 连接，`OFFICE_SETTINGS` 指向读取权限，`NO_WEB_DATA` 或 `WEB_DATA` 指向网页数据缺失或损坏。可重新导出交互 PPTX，或直接使用交互 HTML。本地清单注册失败会尝试恢复原文件，注销失败则保留配置以便重试。
 
 ### 验收与部署
 

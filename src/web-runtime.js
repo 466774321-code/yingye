@@ -34,7 +34,7 @@ const webRuntime=(()=>{
     else el.srcdoc=documentFor(source,bridge)
     return el
   }
-  function onlineControls(el,url,reload){
+  function onlineControls(el,url,reload,stop){
     const bar=document.createElement('div')
     bar.style.cssText='display:flex;align-items:center;gap:12px;padding:0 10px;height:32px;background:#122130;color:#d5e7f6;font:14px/1.3 system-ui,sans-serif;white-space:nowrap'
     const domain=document.createElement('span')
@@ -53,6 +53,7 @@ const webRuntime=(()=>{
       return b
     }
     control('重试',reload)
+    control('返回封面',stop)
     const help=control('无法显示？',()=>{
       if(info.parentNode)info.remove()
       else bar.parentNode.append(info)
@@ -81,18 +82,25 @@ const webRuntime=(()=>{
       const {url}=readSource(item)
       const box=document.createElement('div')
       box.style.cssText='position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0;pointer-events:auto'
-      const start=()=>{
+      function start(){
+        if(url&&navigator.onLine===false){
+          const note=document.createElement('div')
+          note.setAttribute('role','status')
+          note.style.cssText='display:grid;place-items:center;text-align:center;background:#122130ee;color:white;padding:0 6%;font:16px/1.6 system-ui,sans-serif'
+          note.textContent='当前处于离线状态。恢复网络后点重试，或返回封面。其他本地网页可继续操作。'
+          box.replaceChildren(note,onlineControls(note,url,start,gate))
+          return
+        }
         const el=frame(item,bridge)
-        if(url)box.replaceChildren(el,onlineControls(el,url,start))
+        if(url)box.replaceChildren(el,onlineControls(el,url,start,gate))
         else box.replaceChildren(el)
         onStart?.(el)
       }
-      if(run)start()
-      else{
+      function gate(){
         const button=document.createElement('button')
         button.type='button'
         const action=url?'载入网页':'启动交互'
-        button.title=url?'点击后将联网访问 '+url:'仅运行你信任的网页。切换页面后实验将重置。'
+        button.title=url?'点击后将联网访问 '+new URL(url).host:'仅运行你信任的网页。切换页面后交互将重置。'
         button.setAttribute('aria-label',action+' · '+(url?new URL(url).host:item.name||'网页'))
         button.style.cssText='display:grid;place-items:center;width:100%;height:100%;background:#0c172518;border:0;padding:0;cursor:pointer;container-type:size;border-radius:0'
         const label=document.createElement('span')
@@ -109,8 +117,10 @@ const webRuntime=(()=>{
         }
         button.append(label)
         button.onclick=start
-        box.append(button)
+        box.replaceChildren(button)
       }
+      if(run)start()
+      else gate()
       surface.append(box)
       slots.set(item.id,box)
       return box
