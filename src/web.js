@@ -1,6 +1,6 @@
-const webPrompt='以网页设计师的方式创作中文演示。只返回 HTML 片段，每页一个 1280×720 的 article，可用内联 style 或共用 style 标签、类名、CSS 变量、flex、grid 和 absolute，默认 border-box、零边距。支持标题、段落、span 富文本、混合字重和颜色、行距、字距、圆角、边框、阴影、多色标 linear-gradient 和 radial-gradient、旋转缩放、透明度、z-index、基础内联 SVG（path、g、rect、circle、polygon 等）。原生表格可用 table、tr、th、td，data-table-style="threeLine" 为三线表。table 设置 data-chart="bar|line|horizontal|pie|scatter" 可直接生成图表，首行系列名、首列类别，data-axis、data-percent、data-decimals 可设置数轴、百分比和小数位。为重要元素写 data-id 和 data-name，data-group 可保留组合。可用 data-export-as="native" 保留可编辑对象，只有明确需要局部转图时才用 data-export-as="image"。用 data-enter="fade|rise|left|zoom|appear|wipe|move|spin" 设置动效，data-path="M0 0 C50 0 80 -50 120 -50" 为相对位移，data-degrees 为旋转角度，data-duration 和 data-delay 用毫秒。文字可用 -webkit-text-stroke、background-clip:text、data-picture-fill="项目图片名" 配合 background-clip:text、data-word-art="chrome|neon|spectrum|mirror"、data-warp="textWave1" 或 data-text-path，article 的 data-advance 为自动翻页前停留毫秒数，data-trigger="click|after|with"，article 可设置 data-transition="fade|morph|push|wipe"，推进、擦除转场和擦除动效支持 data-direction="up|down|left|right"，相邻页同一对象用相同且页内唯一的 data-morph，data-notes 写讲稿。article 用 data-slide 指定唯一页 ID，可点击的图文用 data-jump 跳转至目标页 ID，或用 data-href 关联 HTTPS 资料页。img 指定宽高，src 可选项目图片名、内嵌 PNG/JPEG。支持本机字体、writing-mode:vertical-rl，支持四角独立圆角和各边单独描边。图片与纯图形支持 clip-path 的 polygon、path、inset、circle、ellipse。只用内嵌资源，不使用脚本、外部样式表、远程素材、伪元素。模糊与透视效果可能局部转图，核心信息保留为文字。每页围绕一个要点，注意全套演示的节奏。'
+const webPrompt='以网页设计师的方式创作中文演示。只返回 HTML 片段，每页一个 1280×720 的 article，可用内联 style 或共用 style 标签、类名、CSS 变量、flex、grid 和 absolute，默认 border-box、零边距。支持标题、段落、span 富文本、混合字重和颜色、行距、字距、圆角、边框、阴影、多色标 linear-gradient 和 radial-gradient、旋转缩放、透明度、z-index、内联 SVG（path、g、rect、circle、polygon、text、同一 SVG 内的 symbol 和 use 等）。原生表格可用 table、tr、th、td，data-table-style="threeLine" 为三线表。table 设置 data-chart="bar|line|horizontal|pie|scatter" 可直接生成图表，首行系列名、首列类别，data-axis、data-percent、data-decimals 可设置数轴、百分比和小数位。为重要元素写 data-id 和 data-name，data-group 可保留组合。可用 data-export-as="native" 保留可编辑对象，只有明确需要局部转图时才用 data-export-as="image"。用 data-enter="fade|rise|left|zoom|appear|wipe|move|spin" 设置动效，data-path="M0 0 C50 0 80 -50 120 -50" 为相对位移，data-degrees 为旋转角度，data-duration 和 data-delay 用毫秒。文字可用 -webkit-text-stroke、background-clip:text、data-picture-fill="项目图片名" 配合 background-clip:text、data-word-art="chrome|neon|spectrum|mirror"、data-warp="textWave1" 或 data-text-path，article 的 data-advance 为自动翻页前停留毫秒数，data-trigger="click|after|with"，article 可设置 data-transition="fade|morph|push|wipe"，推进、擦除转场和擦除动效支持 data-direction="up|down|left|right"，相邻页同一对象用相同且页内唯一的 data-morph，data-notes 写讲稿。article 用 data-slide 指定唯一页 ID，可点击的图文用 data-jump 跳转至目标页 ID，或用 data-href 关联 HTTPS 资料页。img 指定宽高，src 可选项目图片名、内嵌 PNG/JPEG。支持本机字体、writing-mode:vertical-rl，支持四角独立圆角和各边单独描边。图片与纯图形支持 clip-path 的 polygon、path、inset、circle、ellipse。只用内嵌资源，不使用脚本、外部样式表、远程素材、伪元素。模糊与透视效果可能局部转图，核心信息保留为文字。每页围绕一个要点，注意全套演示的节奏。'
 let webCache=new WeakMap()
-const safeCSS=/^(?:display|position|top|left|bottom|right|inset|box-sizing|overflow(?:-[xy])?|(?:min-|max-)?(?:width|height)|(?:margin|padding|grid|flex|justify|align|place|gap|row-gap|column-gap|background|border|font|text|object|transform|perspective)(?:-[a-z-]+)?|color|clip-path|writing-mode|line-height|white-space(?:-collapse)?|letter-spacing|vertical-align|opacity|z-index|-webkit-text-(?:stroke(?:-color|-width)?|fill-color)|box-shadow|filter|backdrop-filter|mix-blend-mode|aspect-ratio|table-layout|order)$/
+const safeCSS=/^(?:display|position|top|left|bottom|right|inset|box-sizing|overflow(?:-[xy])?|(?:min-|max-)?(?:width|height)|(?:margin|padding|grid|flex|justify|align|place|gap|row-gap|column-gap|background|border|font|text|object|transform|perspective)(?:-[a-z-]+)?|color|fill(?:-opacity)?|stroke(?:-width|-opacity|-linecap|-linejoin|-dasharray)?|stop-color|stop-opacity|clip-path|writing-mode|line-height|white-space(?:-collapse)?|letter-spacing|vertical-align|opacity|z-index|-webkit-text-(?:stroke(?:-color|-width)?|fill-color)|box-shadow|filter|backdrop-filter|mix-blend-mode|aspect-ratio|table-layout|order)$/
 function parseArticles(source){
   const template=document.createElement('template')
   template.innerHTML=source
@@ -218,7 +218,7 @@ function webLayout(s,p={}){
       const vector=src.localName==='svg'
       if(!vector&&!/^(ARTICLE|DIV|SECTION|HEADER|FOOTER|MAIN|ASIDE|FIGURE|FIGCAPTION|H[1-6]|SPAN|P|B|STRONG|SMALL|EM|I|U|IMG|BR|LABEL|TABLE|THEAD|TBODY|TFOOT|COLGROUP|COL|TR|TH|TD)$/.test(src.tagName)) throw Error('不支持标签 '+src.tagName)
       if((src.colSpan||1)!==1||(src.hasAttribute('rowspan')&&src.rowSpan!==1))throw Error('HTML 表格暂不支持跨行或跨列合并')
-      const el=vector?copyVector(src,warn):node(src.localName,parent)
+      const el=vector?copyVector(src,warn,out.sources,info):node(src.localName,parent)
       if(vector) parent.append(el)
       elements.push(el)
       sourceMap.set(el,info)
@@ -316,7 +316,7 @@ function webLayout(s,p={}){
       const image=d.source||d.model
       const vector=el.localName==='svg'
       if(vector){
-        const tree=vectorTree(el,box,warn,id)
+        const tree=vectorTree(el,box,warn,id,{x:r.left-origin.left,y:r.top-origin.top})
         return [applyMatrix({...tree,...meta,...fx,name:meta.name||tree.name},angle)]
       }
       const fill=parseColor(style.backgroundColor)
@@ -451,6 +451,7 @@ function webLayout(s,p={}){
       }
       if(!info.outputs.length)info.omitted=getComputedStyle(el).display==='none'?'display:none':'无可见输出'
     }
+    for(const info of out.sources)if(!info.outputs.length&&!info.omitted)info.omitted=info.warnings[0]||'定义或无可见输出'
     out.layers=compileLayers(raw,p,out)
   }catch(e){out.issues.push(e.message)}
   finally{host.remove()}
