@@ -79,7 +79,7 @@ function blendPages(c,next,prev,layers,t,transition){
       if(!a||l.type!==a.type)return l
       const old=morphLayer(l,a,1-eased,next.images,prev.images)
       const current=morphLayer(a,l,eased,prev.images,next.images)
-      if(next.turns?.has(l.morph))old.turn=current.turn=next.turns.get(l.morph)(eased)
+      if(eased>0&&eased<1&&next.turns?.has(l.morph))old.turn=current.turn=next.turns.get(l.morph)(eased)
       from.set(a,old)
       return current
     })
@@ -143,7 +143,10 @@ function animateShow(prev,resume=false){
       }
     }
     if(elapsed<dur) blendPages(screenCanvas.getContext('2d'),state,prev,layers,elapsed/dur,transition)
-    else paintPage(screenCanvas,{...page,layers},images)
+    else{
+      prev=null
+      paintPage(screenCanvas,{...page,layers},images)
+    }
     if(now<finish) playFrame=requestAnimationFrame(tick)
     else if(slide.advance!=null&&!state.holdForModel&&!state.holdForWeb&&state.step===state.steps) advanceTimer=setTimeout(()=>{
       if(state===showState&&viewer.open) playback(1)
@@ -176,7 +179,7 @@ function followSlide(id){
   const index=project.slides.findIndex(s=>s.id===id)
   if(index!==-1)present(index)
 }
-function stopPlayback(){
+function stopPlayback(keepPoses=false){
   showState?.web?.dispose()
   $('stopWeb').hidden=true
   const players=new Set(showState?.images.players.values())
@@ -184,7 +187,7 @@ function stopPlayback(){
   for(const player of players) releasePlayer(player)
   showState?.images.players.clear()
   disposeTurns(showState?.modelCache)
-  showState?.images.poses?.clear()
+  if(!keepPoses)showState?.images.poses?.clear()
   screenCanvas.style.cursor=''
   screenCanvas.title=''
 }
@@ -250,9 +253,10 @@ async function present(index=0,back=false){
       prev.frame.getContext('2d').drawImage(screenCanvas,0,0)
     }
     const seq=timeline(page),modelCache=new Map()
-    const turns=project.slides[index].transition==='morph'&&!back?await openTurns(prev?.page,page,modelCache):null
+    const turns=project.slides[index].transition==='morph'&&!back?await openTurns(prev?.page,page,modelCache,prev?.angles):null
     if(gen!==showGeneration){media.forEach(t=>releasePlayer(t.el));disposeTurns(modelCache);return}
-    stopPlayback()
+    // Morph redraws the old scene, including any model the presenter rotated.
+    stopPlayback(!!turns)
     images.players=new Map()
     $('showMedia').hidden=true
     $('showMedia').textContent='播放媒体'
@@ -366,20 +370,38 @@ screenCanvas.onpointerdown=e=>{
   screenCanvas.setPointerCapture(e.pointerId)
 }
 function endOrbit(e){
-  if(e.isPrimary&&showState)showState.drag=null
+  const s=showState,drag=s?.drag
+  if(!e.isPrimary||!drag)return
+  s.drag=null
+  if(drag.rotation&&drag.size>900)updateOrbit(s,drag)
 }
 screenCanvas.onpointerup=endOrbit
 screenCanvas.onpointercancel=endOrbit
 screenCanvas.onlostpointercapture=endOrbit
 function updateOrbit(s,drag){
-  if(s!==showState||!s.angles.has(drag.l.id))return
-  const v=s.modelCache.get(modelInfo(drag.l).data)
+  const {l,rotation}=drag
+  // GLB decoding may finish after another gesture, reset or page change.
+  if(s!==showState||s.angles.get(l.id)!==rotation)return
+  const model=modelInfo(l)
+  const v=s.modelCache.get(model.data)
   if(!v)return
-  v.setLighting(modelInfo(drag.l).lighting)
-  const frame=drawPose(v,s.angles.get(drag.l.id))
-  if(!s.images.poses.has(drag.l.id))s.images.poses.set(drag.l.id,canvasOf(frame.width,frame.height))
-  const dest=s.images.poses.get(drag.l.id),c=dest.getContext('2d')
-  c.clearRect(0,0,dest.width,dest.height);c.drawImage(frame,0,0)
+  v.setLighting(model.lighting)
+  const frame=drawPose(v,rotation)
+  function copy(src){
+    let dest=s.images.poses.get(l.id)
+    if(!dest||dest.width!==src.width)dest=canvasOf(src.width,src.height)
+    const c=dest.getContext('2d')
+    c.clearRect(0,0,dest.width,dest.height)
+    c.drawImage(src,0,0)
+    s.images.poses.set(l.id,dest)
+  }
+  if(drag!==s.drag&&drag.size>frame.width){
+    try{v.atResolution(drag.size,copy)}
+    catch(e){
+      console.warn('3D 放映保留交互分辨率',e.message)
+      if(!v.canvas.getContext('webgl2')?.isContextLost())copy(frame)
+    }
+  }else copy(frame)
   $('resetView').hidden=false
   repaintModels(s)
 }
@@ -399,8 +421,10 @@ screenCanvas.onpointermove=e=>{
   clearTimeout(advanceTimer)
   screenCanvas.style.cursor='grabbing'
   const scale=480/screenCanvas.getBoundingClientRect().width
-  s.angles.set(drag.l.id,{x:drag.start.x+dy*scale,y:drag.start.y+dx*scale,z:drag.start.z})
+  drag.rotation={x:drag.start.x+dy*scale,y:drag.start.y+dx*scale,z:drag.start.z}
+  s.angles.set(drag.l.id,drag.rotation)
   const m=modelInfo(drag.l)
+  drag.size??=modelImageSize(s.images.get(m.poster))
   if(s.modelCache.has(m.data))updateOrbit(s,drag)
   else if(!drag.loading){
     drag.loading=true

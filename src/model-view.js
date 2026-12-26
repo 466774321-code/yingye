@@ -41,6 +41,11 @@ export const lightRigs={
     [.76,.88,1,3.1,-1.8,1.25,1.4],
     [.29,.5,1,.48,.56,-1.5,.92],
     [1,.42,.12,6,1.44,.83,-1.5]
+  ]},
+  rim:{ambient:[.85,.72,.58,.08],exposure:1,environment:.34,lamps:[
+    [1,.62,.27,7.4,1.8,1.04,-1.97],
+    [.8,.86,1,.54,-.85,1.62,1.3],
+    [1,.82,.54,2.75,-1.77,-1.35,-.86]
   ]}
 }
 export function checkLighting(name='classic'){
@@ -52,14 +57,21 @@ export function checkLighting(name='classic'){
 function lightTent(name){
   const w=512,h=w/2,pixels=new Uint16Array(w*h*4)
   const warm=name==='orbit'
-  const panels=[
+  const rim=name==='rim'
+  const panels=(rim?[
+    [.93,.66,-.87,.33,.93,17,9,2.7],
+    [-.87,.72,.31,.88,.16,3.15,3.1,2.95],
+    [.27,-.82,.81,.47,.029,.98,.72,.55],
+    [-.95,-.42,-.8,.14,.85,8,5.3,2.1],
+    [-.05,.9,-.6,.82,.06,6.2,5.5,4.2]
+  ]:[
     [-.81,.69,.75,.62,.37,5.2,5.7,6.2],
     [.95,.25,.27,.125,.74,2.4,3.2,5.7],
     [-.34,.07,-1,.08,.72,1.7,2.8,5.5],
     [.47,.89,-.65,.79,.14,...(warm?[15,5.1,1.12]:[6,5.9,5.2])],
     [-.61,-.46,.07,.72,.05,2.3,2.9,4.1],
     [.44,-.21,-.66,.61,.07,...(warm?[10,2.1,.32]:[3.6,3,2.5])]
-  ].map(([x,y,z,w,h,...radiance])=>{
+  ]).map(([x,y,z,w,h,...radiance])=>{
     const dir=new T.Vector3(x,y,z).normalize()
     const right=new T.Vector3(z,0,-x).normalize()
     return {dir,right,up:new T.Vector3().crossVectors(dir,right),w,h,radiance}
@@ -72,7 +84,7 @@ function lightTent(name){
     for(let j=0;j<w;j++){
       const phi=((j+.5)/w-.5)*2*Math.PI
       v.set(radius*Math.cos(phi),y,radius*Math.sin(phi))
-      const level=(warm?.019:.085)+Math.max(0,y)*(warm?.13:.33)
+      const level=rim?.012:(warm?.019:.085)+Math.max(0,y)*(warm?.13:.33)
       color[0]=level*.81;color[1]=level*.9;color[2]=level
       for(const p of panels){
         const depth=v.dot(p.dir)
@@ -164,10 +176,10 @@ export async function openModel(buffer,{lighting='classic'}={}){
     group.rotation.set(pitch,yaw,roll,'YXZ')
     renderer.render(world,camera)
   }
-  function result(size=previewSize){
+  // Keep the interactive drawing buffer small. Consume the full-sized frame
+  // synchronously so a paused orbit needn't encode and decode another PNG.
+  function atResolution(size,consume){
     if(!Number.isInteger(size)||size<256||size>4096)throw Error('3D 预览边长须为 256 到 4096 的整数')
-    // Use the requested resolution only for the saved poster. Dragging and
-    // Morph transitions continue to use the interactive render target.
     const gl=renderer.getContext()
     try{
       if(size!==previewSize){
@@ -176,16 +188,19 @@ export async function openModel(buffer,{lighting='classic'}={}){
       }
       if(gl.isContextLost()||gl.drawingBufferWidth!==size||gl.drawingBufferHeight!==size)
         throw Error('设备无法生成当前尺寸的 3D 预览，请减小边长')
-      const poster=renderer.domElement.toDataURL()
-      if(!poster.startsWith('data:image/png;base64,'))throw Error('生成 3D 预览失败，请减小边长')
-      return {poster,unit,offset:center.toArray().map(n=>Math.round(-n*unit*36000000)),
-        ...(preset==='classic'?{}:{lighting:preset})}
+      return consume(renderer.domElement)
     }finally{
       if(size!==previewSize){
         renderer.setSize(previewSize,previewSize,false)
         renderer.render(world,camera)
       }
     }
+  }
+  function result(size=previewSize){
+    const poster=atResolution(size,frame=>frame.toDataURL())
+    if(!poster.startsWith('data:image/png;base64,'))throw Error('生成 3D 预览失败，请减小边长')
+    return {poster,unit,offset:center.toArray().map(n=>Math.round(-n*unit*36000000)),
+      ...(preset==='classic'?{}:{lighting:preset})}
   }
   function dispose(){
     for(const lamp of lamps.children)lamp.shadow?.dispose()
@@ -201,7 +216,7 @@ export async function openModel(buffer,{lighting='classic'}={}){
     renderer.dispose();renderer.forceContextLoss()
   }
   try{setLighting(lighting)}catch(e){dispose();throw e}
-  return {canvas:renderer.domElement,draw,setLighting,dispose,result,save:()=>orientedGlb(buffer,center,group.quaternion)}
+  return {canvas:renderer.domElement,draw,setLighting,dispose,atResolution,result,save:()=>orientedGlb(buffer,center,group.quaternion)}
 }
 export async function prepareModel(buffer,options){
   const viewer=await openModel(buffer,options)

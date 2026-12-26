@@ -51,11 +51,13 @@ function drawPose(viewer,rotation){
   viewer.draw(k*rotation.y,k*rotation.x,k*rotation.z)
   return viewer.canvas
 }
-async function modelPosterSize(model){
-  if(!validPhoto(model.poster))return 900
-  const img=await getImage(sourceOf(model.poster)).promise
+function modelImageSize(img){
   const n=img?.naturalWidth
   return n>=256&&n<=4096&&n===img.naturalHeight?n:900
+}
+async function modelPosterSize(model){
+  if(!validPhoto(model.poster))return 900
+  return modelImageSize(await getImage(sourceOf(model.poster)).promise)
 }
 async function poseModel(model,rotation,{posterSize,lighting=model.lighting}={}){
   const angles=modelAngles(rotation)
@@ -69,16 +71,17 @@ async function poseModel(model,rotation,{posterSize,lighting=model.lighting}={})
     return posed
   }finally{viewer.dispose()}
 }
-async function openTurns(before,after,cache){
+async function openTurns(before,after,cache,liveAngles){
   const result=new Map()
   if(!before||!after)return result
   const items=new Map(before.layers.filter(l=>l.type==='model3d'&&l.morph).map(l=>[l.morph,l]))
   for(const target of after.layers){
     if(target.type!=='model3d'||!items.has(target.morph))continue
-    const a=modelInfo(items.get(target.morph)),b=modelInfo(target)
+    const source=items.get(target.morph)
+    const a=modelInfo(source),b=modelInfo(target)
     if(!a||!b||a.data!==b.data)continue
     if((a.lighting??'classic')!==(b.lighting??'classic'))continue
-    const start=modelAngles(a.rotation),end=modelAngles(b.rotation)
+    const start=liveAngles?.get(source.id)??modelAngles(a.rotation),end=modelAngles(b.rotation)
     if(Object.keys(start).every(k=>start[k]===end[k]))continue
     // Lack of WebGL should still leave a working, seekable poster transition.
     try{

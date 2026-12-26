@@ -536,12 +536,12 @@ async function poseChecks(page){
     const viewer=await modelViewer(model)
     const models=[]
     try{
-      for(const name of ['classic','studio','orbit','classic']){
+      for(const name of ['classic','studio','orbit','rim','classic']){
         viewer.setLighting(name)
         models.push({...viewer.result(386),data:model.data})
       }
     }finally{viewer.dispose()}
-    const preset={name:'光源',slides:models.slice(1,3).map((model,i)=>({
+    const preset={name:'光源',slides:models.slice(1,4).map((model,i)=>({
       id:'test'+i,type:'canvas',layers:[{type:'model3d',id:'obj',x:250,y:-80,w:880,h:880,model,fit:'contain',bleed:true}]
     }))}
     const file=await Yingye.exportPptx(preset)
@@ -561,13 +561,13 @@ async function poseChecks(page){
     const audit=await Yingye.auditRoundTrip(preset,changed)
     let invalid
     try{await Yingye.poseModel(model,{},{lighting:'missing'})}catch(e){invalid=e.message}
-    return {faces:new Set(models.map(m=>m.poster)).size,same:models[0].poster===models[3].poster,
+    return {faces:new Set(models.map(m=>m.poster)).size,same:models[0].poster===models[4].poster,
       round:report.ok,lights:lights.length,rigs:layers.map(l=>l.model.lighting),decoded:layers.every(l=>l.model.data===model.data&&l.bleed),
       next:next.lighting,reset:!reset.lighting,changed:audit.issues.some(v=>v.code==='MODEL_LIGHT_CHANGED'),invalid}
   })
-  ok(lighting.faces===3&&lighting.same&&lighting.round&&lighting.lights===3&&lighting.decoded&&
+  ok(lighting.faces===4&&lighting.same&&lighting.round&&lighting.lights===3&&lighting.decoded&&
     lighting.next==='orbit'&&lighting.reset&&lighting.changed&&lighting.invalid?.includes('布光')&&
-    lighting.rigs.join(',')==='studio,orbit','三种布光可切换，原生点光源与出血设置往返保留，外部灯光修改能定位')
+    lighting.rigs.join(',')==='studio,orbit,rim','四种布光可切换，原生点光源与出血设置往返保留，外部灯光修改能定位')
   ok(stats.invalid.length===3&&stats.invalid.every(t=>t.includes('预览边长')),'自定模型封面分辨率，导回后转面沿用分辨率并拒绝无效边长')
   await exportPptx(page,file('poses.pptx'),'rotating')
   const zip=await JSZip.loadAsync(fs.readFileSync(file('poses.pptx')))
@@ -589,11 +589,51 @@ async function poseChecks(page){
   await page.click('#present');await page.waitForSelector('#presentation[open]')
   const r=await page.locator('#screen').boundingBox()
   await page.mouse.move(r.x+r.width*.5,r.y+r.height*.5)
-  await page.mouse.down();await page.mouse.move(r.x+r.width*.63,r.y+r.height*.58,{steps:4});await page.mouse.up()
+  await page.mouse.down();await page.mouse.move(r.x+r.width*.63,r.y+r.height*.58,{steps:4})
   await page.waitForSelector('#resetView:not([hidden])')
+  const previewWidth=()=>page.evaluate(()=>showState.images.poses.values().next().value.width)
+  assert.equal(await previewWidth(),900)
+  await page.mouse.up()
+  assert.equal(await previewWidth(),1280)
+  const sharp=await page.evaluate(async()=>{
+    const [id,actual]=showState.images.poses.entries().next().value
+    const model=showState.page.layers.find(l=>l.id===id).model
+    const ref=await Yingye.poseModel(model,showState.angles.get(id))
+    const img=await getImage(ref.poster).promise
+    const dest=canvasOf(img.naturalWidth,img.naturalHeight)
+    dest.getContext('2d').drawImage(img,0,0)
+    const pixels=canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+    const a=pixels(actual),b=pixels(dest)
+    let delta=0
+    for(let i=0;i<a.length;i++)delta+=Math.abs(a[i]-b[i])
+    return {width:img.naturalWidth,delta:delta/a.length,lighting:ref.lighting}
+  })
+  ok(sharp.width===1280&&sharp.lighting==='studio'&&sharp.delta<1,
+    '松手后按原图边长重绘，像素和相同角度、布光的独立高清渲染一致')
+  await page.mouse.move(r.x+r.width*.5,r.y+r.height*.5)
+  await page.mouse.down();await page.mouse.move(r.x+r.width*.4,r.y+r.height*.5)
+  assert.equal(await previewWidth(),900)
+  await page.mouse.up()
+  assert.equal(await previewWidth(),1280)
+  const resumed=await page.evaluate(async()=>{
+    const s=showState
+    const [id,angle]=s.angles.entries().next().value
+    const layer=s.page.layers.find(l=>l.id===id)
+    const start={...layer,morph:'机身'}
+    const end={...start,id:'other'}
+    const turns=await openTurns({layers:[start]},{layers:[end]},s.modelCache,s.angles)
+    const middle=Object.fromEntries(['x','y','z'].map(k=>[k,(angle[k]+layer.model.rotation[k])/2]))
+    const actual=turns.get('机身')(.5)().toDataURL()
+    const viewer=s.modelCache.get(layer.model.data)
+    const expected=drawPose(viewer,middle).toDataURL()
+    const initial=drawPose(viewer,layer.model.rotation).toDataURL()
+    return actual===expected&&actual!==initial
+  })
+  ok(resumed,'放映中手动转动后，下一页三维平滑切换从当前角度出发')
   await page.waitForTimeout(1260)
   await page.keyboard.press('r')
   await page.waitForSelector('#resetView[hidden]',{state:'attached'})
+  assert.equal(await page.evaluate(()=>showState.images.poses.size),0)
   ok((await page.locator('#counter').innerText())==='2 / 3','放映时拖动模型并复位，全程停留本页')
   await page.keyboard.press('Escape')
 }
