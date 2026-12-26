@@ -124,6 +124,48 @@ async function positioning(page){
   assert.deepEqual(result.scaled[2],{x:232,y:77.5,w:36,h:40})
   ok('横向均分、居中、末端对齐、旋转外框、拉伸及嵌套缩放可组合，空间不足仍保留最小间距')
 }
+// Use a repeatable mix of small and oversized frames. DOMMatrix projects
+// corners through floats, so allow subpixel rounding in the page bounds.
+async function geometry(page){
+  const count=await page.evaluate(()=>{
+    let seed=23456,visible=0
+    const rand=()=> (seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296
+    const pick=(...items)=>items[Math.floor(rand()*items.length)]
+    const eps=.001
+    for(let i=0;i<1000;i++){
+      const row=rand()<.5,padding=Math.floor(rand()*24),gap=Math.floor(rand()*25)
+      const flow={direction:row?'row':'column',align:pick('start','end','center','stretch'),
+        justify:pick('center','start','end','space-between'),autoHeight:pick(true,false),padding,gap}
+      const children=Array.from({length:Math.floor(1+rand()*8)},(_,index)=>{
+        const type=pick('text','rect','ellipse','rect')
+        return {type,id:'c'+index,w:Math.max(5,rand()*130),h:Math.max(4,rand()*108),hidden:rand()<.17,
+          x:rand()*65,y:-rand()*85,rotate:pick(0,0,0,21,-56,45,90,180),flipH:rand()<.25,
+          ...(type==='text'?{text:'测试内容\n实际换行',size:12,leading:16}:{})}
+      })
+      const g={id:'root',type:'group',x:20,y:20,w:150+rand()*1030,h:82+rand()*545,children,flow}
+      const p={name:'外框',slides:[{type:'canvas',layers:[g]}]}
+      const before=Yingye.inspectLayout(p)
+      const after=Yingye.inspectLayout(Yingye.patchElement(p,0,'root',{flow:null}))
+      const check=(valid,message)=>{if(!valid)throw Error('样本 '+i+' '+message)}
+      check(!before.issues.length&&!after.issues.length,'排版失败')
+      const [parent,...placed]=before.elements,released=after.elements.slice(1)
+      const m=parent.flowMetrics,axis=row?'x':'y',size=row?'w':'h'
+      check(placed.length===children.filter(l=>!l.hidden).length&&released.length===placed.length,'可见项数')
+      check(m.gap>=gap,'最小间距')
+      for(const [j,{id,box:b}] of placed.entries()){
+        const prev=placed[j-1]?.box
+        if(prev)check(Math.abs(b[axis]-prev[axis]-prev[size]-m.gap)<eps,'相邻外框间距')
+        check(b.x>=g.x+padding-eps&&b.y>=g.y+padding-eps,'起点内边距')
+        check(b.x+b.w<=g.x+g.w-padding+m.extraW+eps&&b.y+b.h<=g.y+g.h-padding+m.extraH+eps,'空间不足量')
+        check(released[j].id===id&&['x','y','w','h'].every(k=>Math.abs(b[k]-released[j].box[k])<eps),'释放后的位置与尺寸')
+        visible++
+      }
+    }
+    return visible
+  })
+  assert.equal(count,3792)
+  ok('固定种子的 1,000 组混合排版保持可见外框间距，切回自由定位后 3,792 个对象未移动或缩放')
+}
 async function roundTrip(page){
   const result=await page.evaluate(async p=>{
     const a=Yingye
@@ -278,6 +320,7 @@ async function align(page){
 withStudio(async page=>{
   await adaptive(page)
   await positioning(page)
+  await geometry(page)
   await roundTrip(page)
   await editor(page)
   await align(page)

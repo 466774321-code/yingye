@@ -78,6 +78,8 @@ async function protections(page){
   ]}
   const result=await page.evaluate(async p=>{
     const {proposal,rejected}=await Yingye.suggestLayout(p)
+    const master=await Yingye.suggestLayout({name:'共用文字',slides:[{type:'canvas',layers:[]}],
+      master:[{type:'text',id:'caption',text:'母版标题',x:22,y:12,w:500,h:9}]})
     const contrast=await Yingye.suggestLayout(p,{pages:[2],margin:65,maxMove:90})
     const errors=[]
     for(const cfg of [{margin:-1},{margin:360},{gap:NaN},{maxMove:Infinity},{maxChanges:.5},{maxChanges:513},{pages:[1,1]}]){
@@ -92,7 +94,7 @@ async function protections(page){
     const stale=await promise
     let protectedVersion=false
     try{await Yingye.applyRevision(p,stale.proposal)}catch(e){protectedVersion=/STALE_REVISION/.test(e.message)}
-    return {patches:proposal.patches.map(q=>q.id),errors,rejected,blocked,protectedVersion,
+    return {patches:proposal.patches.map(q=>q.id),errors,rejected,blocked,protectedVersion,master,
       overlap:Yingye.detectOverlap(p,3),contrast,stale:stale.proposal.baseRevision===await Yingye.revision(JSON.parse(original))}
   },fixture)
   assert.deepEqual(result.patches,['normal'])
@@ -102,6 +104,9 @@ async function protections(page){
   assert.deepEqual(result.overlap,[])
   assert.equal(result.contrast.proposal.patches.length,0)
   assert.match(result.contrast.rejected[0].reason,/对比度/)
+  assert.deepEqual(result.master.proposal.patches,[])
+  assert.ok(result.master.rejected.some(item=>item.id==='master/caption'&&item.reason.includes('母版')))
+  ok('母版文字存在溢出时说明跳过原因，避免在修复单页时改变共用文字')
   ok('锁定对象、出血、叠字、公式、动效、链接、连接线端点和低对比度风险受到保护，忽略隐藏组合和主动允许的重叠')
   ok('修改上限、边距与间隔拒绝无效参数，生成时保留输入快照，过期建议不能覆盖原稿')
 }
