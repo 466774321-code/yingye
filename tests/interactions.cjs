@@ -1,10 +1,93 @@
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
-const {withStudio,exportPptx}=require('../scripts/browser.cjs')
+const {pathToFileURL}=require('node:url')
+const {withStudio,exportPptx,writeBlob}=require('../scripts/browser.cjs')
 const dir=path.resolve('.build/test')
 fs.mkdirSync(dir,{recursive:true})
 const ok=label=>console.log('✓',label)
+async function transformChecks(page){
+  const summary=await page.evaluate(async()=>{
+    const box=(id,x,y,color='#DCEEFF')=>({id,type:'rect',x,y,w:80,h:40,color})
+    const p=window.transformTest={name:'光路',slides:[{id:'orbit',type:'canvas',bg:'#000000',advanceOnClick:false,
+      layers:[box('go',35,40),box('beam',90,230,'#FFA000'),box('antenna',180,485),box('lens',420,486),box('body',710,520)],
+      interactions:[{id:'guide',on:{event:'click',sourceId:'go'},mode:'once',effects:[
+        {targetId:'beam',type:'move',path:'M0 0 Q240 -240 480 0',duration:520,delay:40,easing:'easeInOut'},
+        {targetId:'antenna',type:'spin',degrees:-90,duration:160},
+        {targetId:'lens',type:'scale',factor:1.8,repeat:2,autoReverse:true,duration:125},
+        {targetId:'body',type:'move',dx:185,dy:-25,duration:180}
+      ]}]
+    }]}
+    const blob=await Yingye.exportPptx(p)
+    const {project:reopened,warnings}=await Yingye.importPptx(blob)
+    const audit=await Yingye.auditRoundTrip(p)
+    const sample=async project=>{
+      const t=await Yingye.createTimeline(project,{width:1280,actions:[
+        {slideId:'orbit',action:'click',sourceId:'go',at:130},{slideId:'orbit',action:'end',at:900}
+      ]})
+      try{
+        const isGold=(ms,x,y)=>{
+          const p=t.draw(ms).getContext('2d').getImageData(x,y,1,1).data
+          return p[0]>235&&p[1]>95&&p[2]<15
+        }
+        return [isGold(160,130,250),isGold(430,370,130),isGold(760,610,250),isGold(780,130,250),isGold(0,130,250)]
+      }finally{t.dispose()}
+    }
+    const file=await JSZip.loadAsync(blob)
+    const key='ppt/slides/slide1.xml'
+    const doc=xmlDoc(await file.file(key).async('string'))
+    const cases=[]
+    for(const [node,k,val] of [[desc(doc,'animMotion'),'path','M 0 0 L 0.1 0.1 E'],[desc(doc,'animRot'),'by','60000'],
+      [desc(desc(doc,'animScale'),'cTn'),'repeatCount','3000']]){
+      const prev=attr(node,k)
+      node.setAttribute(k,val)
+      file.file(key,new XMLSerializer().serializeToString(doc))
+      const c=await Yingye.auditRoundTrip(p,await file.generateAsync({type:'blob'}))
+      cases.push(c.issues.some(v=>v.code==='CLICKS_CHANGED'))
+      node.setAttribute(k,prev)
+    }
+    child(desc(doc,'animScale'),'by').setAttribute('x','250000')
+    file.file(key,new XMLSerializer().serializeToString(doc))
+    const other=await Yingye.importPptx(await file.generateAsync({type:'blob'}))
+    return {warnings,actual:await sample(reopened),expected:await sample(p),audit:audit.ok,cases,
+      outside:other.warnings.join(),main:Yingye.motionPlan(other.project,0).length,
+      replay:reopened.slides[0].interactions[0].effects.slice(1)}
+  })
+  assert.deepEqual(summary.warnings,[])
+  assert.deepEqual(summary.expected,[true,true,true,false,true])
+  assert.deepEqual(summary.actual,summary.expected)
+  assert.ok(summary.audit)
+  assert.deepEqual(summary.cases,[true,true,true])
+  assert.match(summary.outside,/等比缩放/)
+  assert.equal(summary.main,0)
+  assert.deepEqual(summary.replay,[
+    {targetId:'antenna',type:'spin',degrees:-90,duration:160},
+    {targetId:'lens',type:'scale',factor:1.8,repeat:2,autoReverse:true,duration:125},
+    {targetId:'body',type:'move',dx:185,dy:-25,duration:180}
+  ])
+  ok('对象单击路径逐帧采样和往返，识别位移、转角与循环被修改，非等比缩放保留静态对象')
+  const name=path.join(dir,'trigger-transform.html')
+  await writeBlob(page,name,async()=>readURL(await Yingye.exportInteractive(transformTest,{width:1280})))
+  await exportPptx(page,path.join(dir,'trigger-transform.pptx'),'transformTest')
+  const reader=await page.context().browser().newPage()
+  try{
+    reader.setDefaultTimeout(4500)
+    await reader.goto(pathToFileURL(name).href)
+    await reader.locator('#targets polygon[role=button]').click()
+    const beam=reader.locator('[data-actor="beam"]')
+    const x=()=>beam.evaluate(el=>new DOMMatrix(el.style.transform).e)
+    for(let i=0;i<90&&await x()!==570;i++)await reader.waitForTimeout(35)
+    assert.equal(await x(),570)
+    const end=await reader.evaluate(()=>['antenna','lens','body'].map(id=>{
+      const m=new DOMMatrix(document.querySelector('[data-actor="'+id+'"]').style.transform)
+      return [Math.round(m.b),m.a,m.e,m.f]
+    }))
+    assert.equal(end[0][0],-1)
+    assert.deepEqual(end[1],[0,1,420,486])
+    assert.deepEqual(end[2],[0,1,895,495])
+    ok('离线交互 HTML 真实点击后，运动路径、旋转和两次往返缩放同时到达终态')
+  }finally{await reader.close()}
+}
 async function main(page){
   const run=fn=>page.evaluate(fn)
   async function until(predicate){
@@ -70,7 +153,13 @@ async function main(page){
       (s,a,l)=>a.effects[0].duration=.1,
       (s,a,l)=>s.interactions.push({...a,id:'second'}),
       (s,a,l)=>s.layers.find(l=>l.id==='detail').exportAs='image',
-      (s,a,l)=>a.effects[0].type='move',
+      (s,a,l)=>a.effects[0].type='bounce',
+      (s,a,l)=>Object.assign(a.effects[0],{type:'move',path:'M0 0 M20 3'}),
+      (s,a,l)=>Object.assign(a.effects[0],{type:'move',path:1}),
+      (s,a,l)=>Object.assign(a.effects[0],{type:'scale',factor:0}),
+      (s,a,l)=>Object.assign(a.effects[0],{type:'spin',degrees:3700}),
+      (s,a,l)=>Object.assign(a.effects[0],{type:'spin',factor:2}),
+      (s,a,l)=>Object.assign(a.effects[0],{type:'scale',repeat:1000,duration:3500000,autoReverse:true}),
       (s,a,l)=>a.effects[0].delay=-1,
       (s,a,l)=>a.mode='unknown'
     ].map(change=>{
@@ -137,6 +226,21 @@ async function main(page){
   await details.getByText('添加单击触发').click()
   assert.deepEqual(await run(()=>slideNow().interactions[0].effects),[{type:'fade',targetId:'detail'}])
   ok('动效面板可以实际移除并添加对象点击动作')
+  await details.getByLabel('触发效果').selectOption('move')
+  await details.getByLabel('路径形状').selectOption('curve')
+  await details.getByLabel('播放次数').fill('3')
+  await details.getByLabel('行程').selectOption('reverse')
+  assert.deepEqual(await run(()=>slideNow().interactions[0].effects[0]),
+    {type:'move',targetId:'detail',path:'M0 0 Q140 -200 300 0',repeat:3,autoReverse:true})
+  await details.getByLabel('触发效果').selectOption('spin')
+  await details.getByLabel('旋转角度').fill('-75')
+  assert.equal(await run(()=>slideNow().interactions[0].effects[0].degrees),-75)
+  await details.getByLabel('触发效果').selectOption('scale')
+  await details.getByLabel('缩放倍数').fill('1.35')
+  assert.equal(await run(()=>slideNow().interactions[0].effects[0].factor),1.35)
+  await details.getByLabel('触发效果').selectOption('fade')
+  assert.deepEqual(await run(()=>slideNow().interactions[0].effects),[{type:'fade',targetId:'detail'}])
+  ok('单击触发可选弧线、旋转、缩放和往返，切换效果时清除失效的参数')
   const html=await run(()=>{
     const actions=JSON.stringify(clickStudy.slides[0].interactions)
     const p=Yingye.parse('<article data-advance-on-click="false" data-interactions=\''+actions+'\'><h1 data-id="button">提示</h1><p data-id="detail">说明</p></article>')
@@ -144,5 +248,6 @@ async function main(page){
   })
   assert.deepEqual(html,[[],'show-detail',false])
   ok('网页排版输入保留对象标识和单击不换页的交互设置')
+  await transformChecks(page)
 }
 withStudio(main).catch(e=>{console.error(e);process.exitCode=1})

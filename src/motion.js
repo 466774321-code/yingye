@@ -247,7 +247,7 @@ function timingXML(layers,ids,interactions=[]){
     const condition='<p:cond evt="onClick" delay="0">'+target(source)+'</p:cond>'
     const items=a.effects.map((effect,i)=>writeEffect({
       layer:{id:effect.targetId},effect,click:i===0,start:Math.round(effect.delay||0),
-      duration:['appear','hide'].includes(effect.type)?1:cycleLength(effect)
+      duration:clickDuration(effect)
     }))
     return '<p:seq concurrent="1" nextAc="seek"><p:cTn id="'+next()+'" restart="never" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">'+
       '<p:stCondLst>'+condition+'</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync>'+

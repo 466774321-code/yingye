@@ -3,14 +3,17 @@
 const triggerMember=Symbol('click member')
 function retainClickObjects(layers,actions){
   if(!Array.isArray(actions)||!actions.length)return layers
-  const keys=new Set()
+  const keys=new Set(),moving=new Set()
   for(const a of actions){
     if(a?.on?.sourceId)keys.add(a.on.sourceId)
-    if(Array.isArray(a?.effects))for(const e of a.effects)if(e?.targetId)keys.add(e.targetId)
+    if(Array.isArray(a?.effects))for(const e of a.effects)if(e?.targetId){
+      keys.add(e.targetId)
+      if(repeatable(e.type))moving.add(e.targetId)
+    }
   }
   function mark(l){
     const item=l.type==='group'?{...l,children:l.children.map(mark)}:l
-    return keys.has(l.id)?{...item,[triggerMember]:true}:item
+    return keys.has(l.id)?{...item,[triggerMember]:moving.has(l.id)?'moving':true}:item
   }
   return layers.map(mark)
 }
@@ -95,7 +98,7 @@ function intersectPolygon(points,mask){
   return points
 }
 function canClipPicture(l){
-  return l.type==='image'&&!l.matrix&&!l.cut&&!l.stroke?.width&&!l.shadow&&!l.blur&&!l.backdrop&&
+  return l.type==='image'&&l[triggerMember]!=='moving'&&!l.matrix&&!l.cut&&!l.stroke?.width&&!l.shadow&&!l.blur&&!l.backdrop&&
     (!l.blend||l.blend==='normal')&&l.exportAs!=='image'&&!l.morph&&
     layerEffects(l).every(a=>['appear','fade','fadeOut','hide','wipe','wipeOut'].includes(a.type))
 }
@@ -120,7 +123,7 @@ function clippedPicture(l,area,img){
 }
 function solidOutline(l,area){
   if(!['rect','ellipse'].includes(l.type)||l.stroke||l.shadow||l.blur||l.backdrop||l.gradient||l.pictureFill||
-    l.blend&&l.blend!=='normal'||l.exportAs==='image'||l.morph||layerEffects(l).length)return
+    l.blend&&l.blend!=='normal'||l.exportAs==='image'||l.morph||l[triggerMember]==='moving'||layerEffects(l).length)return
   const ellipse=l.type==='ellipse',m=localMatrix(l)
   const radius=Math.min(l.radius||0,l.w/2,l.h/2)
   let points=roundedBoundary(l.w,l.h,ellipse?l.w/2:radius,ellipse?l.h/2:radius).map(({x,y})=>transformPoint(m,x,y))

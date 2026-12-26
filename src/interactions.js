@@ -1,6 +1,29 @@
 // An object click owns a separate clock. It never consumes a main-sequence
 // step. Use stable layer keys until the PowerPoint writer assigns shape IDs.
-const objectEffectNames=Object.freeze({appear:'出现',fade:'淡入',wipe:'擦入',hide:'消失',fadeOut:'淡出',wipeOut:'擦出'})
+const objectEffectNames=Object.freeze({appear:'出现',fade:'淡入',wipe:'擦入',hide:'消失',fadeOut:'淡出',wipeOut:'擦出',
+  move:'运动路径',spin:'旋转',scale:'缩放'})
+function clickDuration(effect){
+  return ['appear','hide'].includes(effect.type)?1:effectDuration(effect)
+}
+function clickEffectKeys(type){
+  const keys=['type','targetId','duration','delay','easing']
+  if(type==='wipe'||type==='wipeOut')keys.push('direction')
+  if(repeatable(type))keys.push('repeat','autoReverse')
+  if(type==='move')keys.push('path','dx','dy')
+  if(type==='spin')keys.push('degrees')
+  if(type==='scale')keys.push('factor')
+  return keys
+}
+function validClickEffect(effect){
+  if(!effect||!Object.hasOwn(objectEffectNames,effect.type))return false
+  const keys=clickEffectKeys(effect.type)
+  if(Object.keys(effect).some(k=>!keys.includes(k)))return false
+  if(effect.path!==undefined&&(typeof effect.path!=='string'||!effect.path.trim()))return false
+  try{
+    return checkMotion({animation:effect})&&(effect.duration??500)>=1&&(effect.duration??500)<=3600000&&
+      Math.round(effect.delay||0)+clickDuration(effect)<=2147483647
+  }catch{return false}
+}
 const actionIds=action=>[action.on.sourceId,...action.effects.map(e=>e.targetId)]
 const triggerKey=v=>typeof v==='string'&&!!v.trim()&&v.length<=512&&!/[\u0000-\u001f]/.test(v)
 function interactionErrors(page,actions,mode){
@@ -38,9 +61,7 @@ function interactionErrors(page,actions,mode){
     owners.add(src)
     for(const effect of a.effects){
       const id=effect?.targetId
-      if(!effect||!Object.hasOwn(objectEffectNames,effect.type)||!checkMotion({animation:effect})||
-        (effect.duration??500)<1||(effect.duration??500)>3600000||
-        Object.keys(effect).some(k=>!['type','targetId','duration','delay','direction','easing'].includes(k))){
+      if(!validClickEffect(effect)){
         errors.push(label+' 的目标效果或时间参数无效');continue
       }
       check(id,label+' 的目标 '+id,false)
@@ -70,7 +91,7 @@ function interactionCues(actions){
     let end=0
     for(const effect of action.effects){
       const start=Math.round(effect.delay||0)
-      const duration=['appear','hide'].includes(effect.type)?1:cycleLength(effect)
+      const duration=clickDuration(effect)
       end=Math.max(end,start+duration)
       cues.set(effect.targetId,{sourceId,effect,start,duration})
     }
@@ -128,7 +149,8 @@ function readObjectTriggers(xml,layers,keys,warn){
       const effects=[]
       for(const ct of seq.getElementsByTagNameNS(mainP,'cTn')){
         if(!ct.hasAttribute('presetClass'))continue
-        const kinds={entr:{1:'appear',10:'fade',22:'wipe'},exit:{1:'hide',10:'fadeOut',22:'wipeOut'}}
+        const kinds={entr:{1:'appear',10:'fade',22:'wipe'},exit:{1:'hide',10:'fadeOut',22:'wipeOut'},
+          path:{0:'move'},emph:{6:'scale',8:'spin'}}
         const cls=attr(ct,'presetClass')
         const type=Object.hasOwn(kinds,cls)&&kinds[cls][num(ct,'presetID')]
         const ids=new Set([...ct.getElementsByTagNameNS(mainP,'spTgt')].map(t=>attr(t,'spid')))
@@ -136,7 +158,8 @@ function readObjectTriggers(xml,layers,keys,warn){
         const cond=child(child(ct,'stCondLst'),'cond')
         if(!type||ids.size!==1||!targetId||desc(ct,'txEl')||attr(cond,'evt')||
           (effects.length&&attr(ct,'nodeType')!=='withEffect'))throw Error('暂不支持此动画的目标或时序')
-        const item={type,targetId},behavior=desc(ct,'animEffect'),clock=desc(behavior,'cTn')
+        const tag=({move:'animMotion',scale:'animScale',spin:'animRot'})[type]||'animEffect'
+        const item={type,targetId},behavior=desc(ct,tag),clock=desc(behavior,'cTn')
         if(type!=='appear'&&type!=='hide'){
           if(!clock)throw Error('缺少动画时间')
           item.duration=num(clock,'dur')
@@ -145,6 +168,23 @@ function readObjectTriggers(xml,layers,keys,warn){
         }
         if(num(cond,'delay'))item.delay=num(cond,'delay')
         if(type==='wipe'||type==='wipeOut')item.direction=/^wipe\((left|right|up|down)\)$/.exec(attr(behavior,'filter'))?.[1]||directionOf(item)
+        if(repeatable(type)){
+          if(ct.getElementsByTagNameNS(mainP,tag).length!==1||child(behavior,'from')||child(behavior,'to'))
+            throw Error('暂不支持此对象的复合或绝对变换')
+          const loops=num(clock,'repeatCount',num(ct,'repeatCount',1000))/1000
+          if(loops!==1)item.repeat=loops
+          if(['true','1'].includes(attr(clock,'autoRev',attr(ct,'autoRev'))))item.autoReverse=true
+          if(type==='move'){
+            const path=readMotionPath(attr(behavior,'path'))
+            if(!path||attr(behavior,'origin','layout')!=='layout')throw Error('未识别运动路径')
+            Object.assign(item,path)
+          }else if(type==='spin')item.degrees=num(behavior,'by',NaN)/60000
+          else{
+            const by=child(behavior,'by')
+            if(!by||num(by,'x',NaN)!==num(by,'y',NaN))throw Error('需要等比缩放')
+            item.factor=num(by,'x')/100000
+          }
+        }
         effects.push(item)
       }
       const id=names.get(source)||'click-'+source

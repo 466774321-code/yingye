@@ -777,6 +777,45 @@ function layersPanel(s){
   add(s.layers,0)
   if(!n) help('此页还没有对象')
 }
+function motionTransformFields(parent,a,main=false){
+  if(a.type==='scale') numeric(parent,'缩放倍数',a,'factor',a.factor??1.3,.01,100)
+  if(a.type==='spin') numeric(parent,'旋转角度 °',a,'degrees',a.degrees??360,-3600,3600)
+  if(a.type==='move'){
+    const options={line:'直线',curve:'弧线',custom:'自定义 SVG 路径'}
+    const route=a.path?(/^M0 0 Q/.test(a.path)?'curve':'custom'):'line'
+    field(parent,'路径形状','select',route,v=>{
+      if(v==='line') delete a.path
+      if(v==='curve') a.path='M0 0 Q140 -200 300 0'
+      if(v==='custom') a.path='M0 0 C110 -180 210 180 360 0'
+    },{values:options,rebuild:true})
+    if(a.path){
+      field(parent,'相对路径（像素）','textarea',a.path,v=>a.path=v)
+      help(main?'以图形中心为原点。绿色起点、橙色终点均可拖动。例 M-200 0 L0 0 从左侧移入原位。':'路径描述相对位移。用 M0 0 从当前中心出发。',parent)
+    }else{
+      const xy=row(parent,'numbers')
+      numeric(xy,'水平位移',a,'dx',a.dx??120)
+      numeric(xy,'垂直位移',a,'dy',a.dy??0)
+      if(main)help('可拖动画布的绿色起点和橙色终点。',parent)
+    }
+  }
+  if(a.type==='move')action(parent,'交换路径起点与终点',()=>mutate(()=>{
+    const commands=trajectory(a).commands
+    const parts=[['M',...commands.at(-1).slice(-2)]]
+    for(let j=commands.length-1;j>0;j--){
+      const c=commands[j]
+      parts.push([c[0],...(c[0]==='C'?[c[3],c[4],c[1],c[2]]:[]),...commands[j-1].slice(-2)])
+    }
+    a.path=parts.map(c=>c.join(' ')).join(' ')
+  }),'full ghost')
+}
+function motionLoopFields(parent,a){
+  if(repeatable(a.type)){
+    const loop=row(parent,'numbers')
+    field(loop,'播放次数','number',a.repeat??1,v=>{if(Number.isInteger(v))a.repeat=v},{min:1,max:1000,step:1})
+    field(loop,'行程','select',a.autoReverse?'reverse':'one',v=>a.autoReverse=v==='reverse',{values:{one:'单程',reverse:'往返'}})
+    help('持续时间为单程耗时。往返一次需要两段时间，下一项会等所有循环结束。',parent)
+  }
+}
 function interactionPanel(s){
   const wrap=node('details',ed)
   wrap.open=!!s.interactions?.length
@@ -807,12 +846,16 @@ function interactionPanel(s){
       }))
       field(block,'触发效果','select',effect.type,v=>{
         effect.type=v
-        if(!['wipe','wipeOut'].includes(v))delete effect.direction
+        const keys=clickEffectKeys(v)
+        for(const k of Object.keys(effect))if(!keys.includes(k))delete effect[k]
       },{values:objectEffectNames,rebuild:true})
       const times=row(block,'numbers')
       numeric(times,'延时（毫秒）',effect,'delay',effect.delay||0,0,3600000)
       if(!['appear','hide'].includes(effect.type))numeric(times,'时长（毫秒）',effect,'duration',effect.duration||500,1,3600000)
       if(['wipe','wipeOut'].includes(effect.type))selectControl(block,'方向',effect,'direction',directionNames,directionOf(effect))
+      motionTransformFields(block,effect)
+      if(!['appear','hide'].includes(effect.type))selectControl(block,'速度曲线',effect,'easing',easingLabels,'linear')
+      motionLoopFields(block,effect)
     }
     node('hr',block)
   }
@@ -883,44 +926,11 @@ function motionPanel(s){
       })
     },{values:{none:a?'移除此效果':'无',...motionLabels},rebuild:true})
     if(a){
-      if(a.type==='scale') numeric(ed,'缩放倍数',a,'factor',a.factor??1.3,.01,100)
+      motionTransformFields(ed,a,true)
       if(['wipe','wipeOut'].includes(a.type))selectControl(ed,'擦除方向',a,'direction',directionNames,directionOf(a))
-      if(a.type==='spin') numeric(ed,'旋转角度 °',a,'degrees',a.degrees??360,-3600,3600)
-      if(a.type==='move'){
-        const options={line:'直线',curve:'弧线',custom:'自定义 SVG 路径'}
-        const route=a.path?(/^M0 0 Q/.test(a.path)?'curve':'custom'):'line'
-        field(ed,'路径形状','select',route,v=>{
-          if(v==='line') delete a.path
-          if(v==='curve') a.path='M0 0 Q140 -200 300 0'
-          if(v==='custom') a.path='M0 0 C110 -180 210 180 360 0'
-        },{values:options,rebuild:true})
-        if(a.path){
-          field(ed,'相对路径（像素）','textarea',a.path,v=>a.path=v)
-          help('以图形中心为原点。绿色起点、橙色终点均可拖动。例 M-200 0 L0 0 从左侧移入原位。')
-        }else{
-          const xy=row(ed,'numbers')
-          numeric(xy,'水平位移',a,'dx',a.dx??120)
-          numeric(xy,'垂直位移',a,'dy',a.dy??0)
-          help('可拖动画布的绿色起点和橙色终点。')
-        }
-      }
-      if(a.type==='move')action(ed,'交换路径起点与终点',()=>mutate(()=>{
-        const commands=trajectory(a).commands
-        const parts=[['M',...commands.at(-1).slice(-2)]]
-        for(let j=commands.length-1;j>0;j--){
-          const c=commands[j]
-          parts.push([c[0],...(c[0]==='C'?[c[3],c[4],c[1],c[2]]:[]),...commands[j-1].slice(-2)])
-        }
-        a.path=parts.map(c=>c.join(' ')).join(' ')
-      }),'full ghost')
       motionClockControls(s,t,index,a)
       if(!['hide','appear'].includes(a.type)) selectControl(ed,'速度曲线',a,'easing',easingLabels,'linear')
-      if(repeatable(a.type)){
-        const loop=row()
-        field(loop,'播放次数','number',a.repeat??1,v=>{if(Number.isInteger(v))a.repeat=v},{min:1,max:1000,step:1})
-        field(loop,'行程','select',a.autoReverse?'reverse':'one',v=>a.autoReverse=v==='reverse',{values:{one:'单程',reverse:'往返'}})
-        help('持续时间为单程耗时。往返一次需要两段时间，下一项会等所有循环结束。')
-      }
+      motionLoopFields(ed,a)
       action(ed,'追加动画',()=>mutate(()=>{
         const list=motionList(s.layers)
         list.forEach((obj,i)=>obj.effect.order=i)

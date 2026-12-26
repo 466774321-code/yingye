@@ -1,19 +1,25 @@
 // Audit the actual PowerPoint file. Reports identify changed fields without
 // copying slide text, speaker notes, URLs, embedded code or media payloads.
+function comparableTransform(a){
+  if(a.type==='move'){
+    // Compare the actual control points after DrawingML unit conversion.
+    // This also normalises straight displacements and quadratic curves.
+    return readMotionPath(motionPathXML(a))
+  }
+  if(a.type==='spin')return Math.round((a.degrees??360)*60000)
+  if(a.type==='scale')return Math.round((a.factor??1.3)*100000)
+  return a.type.startsWith('wipe')?directionOf(a):''
+}
 function comparableClicks(page){
   return (page.interactions||[]).map(a=>[a.id,a.on.sourceId,a.effects.map(v=>[v.targetId,v.type,
     ['appear','hide'].includes(v.type)?1:cycleLength(v),Math.round(v.delay||0),
-    v.type.startsWith('wipe')?directionOf(v):'',v.easing||'linear'])])
+    comparableTransform(v),v.easing||'linear',v.repeat||1,!!v.autoReverse])])
     .sort((a,b)=>a[0].localeCompare(b[0]))
 }
 function comparableMain(page){
   return timeline(page).ordered.map(({layer,step,start,end,effect:a})=>[
     layer.id,step,start,end,a.type,a.easing||'linear',a.repeat||1,!!a.autoReverse,
-    a.type==='spin'?a.degrees??360:a.type==='scale'?a.factor??1.3:a.type.startsWith('wipe')?directionOf(a):'',
-    a.type==='move'?[0,.25,.5,.75,1].map(t=>{
-      const point=trajectory(a).point(t)
-      return [point.x,point.y].map(x=>Math.round(x*100)/100)
-    }):null
+    comparableTransform(a)
   ])
 }
 function presentationNotes(slide,layers,p){
@@ -102,7 +108,7 @@ async function auditContent(before,after,plan,add){
       (slide.advanceOnClick!==false)!==(current.advanceOnClick!==false)||
       slide.transition&&slide.transition!=='none'&&((slide.duration||700)!==(current.duration||700)||
         ['wipe','push'].includes(slide.transition)&&directionOf(slide)!==directionOf(current)))report('TRANSITION_CHANGED','换页时间或转场设置发生变化')
-    if(!equal(comparableClicks(scene),comparableClicks(next)))report('CLICKS_CHANGED','单击对象的触发关系或时序发生变化')
+    if(!equal(comparableClicks(scene),comparableClicks(next)))report('CLICKS_CHANGED','单击对象的触发关系、效果或时序发生变化')
     if(!equal(comparableMain(scene),comparableMain(next)))report('MOTION_CHANGED','主动画的时序、路径或目标发生变化')
     const refs=page=>timeline(page).ordered.filter(v=>v.effect.key||v.effect.relativeTo).map(v=>[v.layer.id,v.effect.key,v.effect.relativeTo])
     if(!equal(refs(scene),refs(next)))report('MOTION_REFS_CHANGED','主动画的命名或依赖已改变，实际时序另行核对',undefined,'warning')

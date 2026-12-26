@@ -10,7 +10,10 @@ const interactionSchema={
       effects:{type:'array',minItems:1,maxItems:128,items:{type:'object',additionalProperties:false,required:['targetId','type'],properties:{
         targetId:{type:'string',minLength:1,maxLength:512},type:{enum:Object.keys(objectEffectNames)},
         delay:{type:'number',minimum:0,maximum:3600000},duration:{type:'number',minimum:1,maximum:3600000},
-        direction:{enum:Object.keys(directionNames)},easing:{enum:Object.keys(easingLabels)}
+        direction:{enum:Object.keys(directionNames)},easing:{enum:Object.keys(easingLabels)},
+        dx:{type:'number'},dy:{type:'number'},path:{type:'string',minLength:1},
+        degrees:{type:'number',minimum:-3600,maximum:3600},factor:{type:'number',exclusiveMinimum:0,maximum:100},
+        repeat:{type:'integer',minimum:1,maximum:1000},autoReverse:{type:'boolean'}
       }}}}}
 }
 function capabilities(target='pptx'){
