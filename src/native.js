@@ -233,15 +233,15 @@ function assetWriter(zip,extensions,files){
 // or an explicitly protected child by rasterizing the enclosing group.
 function preserveChildren(l){
   if(l.type!=='group')return false
-  return l.children.some(c=>c.jump||c.href||layerEffects(c).length||c.morph||c.type==='media'||c.type==='model3d'||c.type==='webview'||c.exportAs==='native'||preserveChildren(c))
+  return l.children.some(c=>c[triggerMember]||c.jump||c.href||layerEffects(c).length||c.morph||c.type==='media'||c.type==='model3d'||c.type==='webview'||c.exportAs==='native'||preserveChildren(c))
 }
 function exportPolicy(l,mode='balanced'){
   if(l.type==='webview')return {kind:'raster',reason:'普通 PPTX 使用网页封面，交互请导出交互 HTML 或 PowerPoint 加载项包'}
   if(l.exportAs==='image')return {kind:'raster',reason:'已指定该对象转图'}
   if(l.exportAs==='native')mode='edit'
   const reasons=[]
-  if(l.matrix&&!canBakePath(l)) reasons.push('倾斜或透视')
-  if(l.clip) reasons.push('组合裁剪')
+  if(l.matrix&&!canBakePath(l)&&!(mode!=='visual'&&l.matrix.length===6&&vectorGroup(l)))reasons.push('倾斜或透视')
+  if(l.clip&&(l.matrix||mode==='visual'&&!preserveChildren(l)))reasons.push('组合裁剪')
   if(l.backdrop) reasons.push('背景模糊')
   if(l.blend&&l.blend!=='normal') reasons.push('混合模式')
   if(mode==='visual'&&(l.type==='text'&&l.pictureFill||l.warp||l.reflection||l.glow||l.type==='text'&&l.stroke)) reasons.push('艺术字外观优先')
@@ -249,19 +249,9 @@ function exportPolicy(l,mode='balanced'){
   if(mode==='visual'&&l.type==='chart') reasons.push('图表外观优先')
   if(mode==='visual'&&l.gradient?.type==='radial') reasons.push('径向渐变外观优先')
   if(!reasons.length) return {kind:'native'}
-  const keep=preserveChildren(l)||l.type==='media'||l.type==='model3d'
-  if(keep&&mode!=='edit')reasons.push('保留交互或受保护对象')
+  const keep=needsObject(l,mode)
+  if(keep&&mode!=='edit')reasons.push('保留可编辑内容或交互对象')
   return {kind:mode==='edit'||keep?'approx':'raster',reason:reasons.join('、')}
-}
-function exportLayers(layers,images,mode){
-  return layers.map(l=>{
-    const policy=exportPolicy(l,mode)
-    if(policy.kind==='raster'&&(l.type!=='webview'||l.matrix)) return rasterTile(l,images,layers)
-    if(l.pathParts) return asPathTextGroup(l)
-    if(canBakePath(l)) return bakePath(l)
-    if(l.type==='group') return {...l,children:exportLayers(l.children,images,l.exportAs==='native'?'edit':mode)}
-    return l
-  })
 }
 // PowerPoint uses absolute units for typography, pen widths and effects.
 // Normalize a group's common scale into its descendants while retaining

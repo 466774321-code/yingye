@@ -15,17 +15,6 @@ function nodesOf(page){
   visit(page.layers,new DOMMatrix(),null)
   return list
 }
-function objectPolicies(layers,mode){
-  const result=new Map()
-  function visit(l,mode,parent){
-    let policy=parent?.kind==='raster'?parent:exportPolicy(l,mode)
-    if(policy.kind==='native'&&parent?.kind==='approx')policy=parent
-    result.set(l.id,policy)
-    if(l.type==='group')for(const c of l.children)visit(c,l.exportAs==='native'?'edit':mode,policy)
-  }
-  for(const layer of layers)visit(layer,mode)
-  return result
-}
 function inspectLayout(p=project,index=0){
   const page=pageAt(p,index),policies=objectPolicies(page.layers,p.mode)
   const elements=nodesOf(page).map(({layer:l,box,parentId,corners})=>({

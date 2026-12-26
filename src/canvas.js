@@ -276,13 +276,19 @@ function drawOn(canvas,page){
     if(canvas.generation===generation) paintPage(canvas,page,images)
   }).catch(e=>{if(canvas.generation===generation) $('msg').textContent=e.message})
 }
-function rasterTile(l,images,layers){
+function rasterTile(l,images,layers,mask=null){
   const b=bounds(boxCorners(l))
   const extra=Math.ceil((l.blur||0)*3+(l.glow?.radius||0)*2+(l.reflection?l.h+(l.reflection.distance||0):0)+(l.stroke?.width||0)+(l.shadow?l.shadow.blur*2+Math.max(Math.abs(l.shadow.x),Math.abs(l.shadow.y)):0))
-  const x=Math.floor(b.x-extra),y=Math.floor(b.y-extra),w=Math.max(1,Math.ceil(b.w+2*extra+1)),h=Math.max(1,Math.ceil(b.h+2*extra+1))
+  let x=Math.floor(b.x-extra),y=Math.floor(b.y-extra),w=Math.max(1,Math.ceil(b.w+2*extra+1)),h=Math.max(1,Math.ceil(b.h+2*extra+1))
+  if(mask){
+    const right=Math.min(mask.w,x+w),bottom=Math.min(mask.h,y+h)
+    x=clamp(x,0,Math.max(0,mask.w-1));y=clamp(y,0,Math.max(0,mask.h-1))
+    w=Math.max(1,right-x);h=Math.max(1,bottom-y)
+  }
   const k=Math.min(2,4096/Math.max(w,h))
   const canvas=canvasOf(w*k,h*k),c=canvas.getContext('2d')
   c.scale(canvas.width/w,canvas.height/h);c.translate(-x,-y)
+  if(mask)c.clip(mask.path)
   if(l.backdrop||l.blend&&l.blend!=='normal'){
     const m=localMatrix(l)
     const clip=new Path2D()

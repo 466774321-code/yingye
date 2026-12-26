@@ -79,4 +79,47 @@ async function typography(page){
   await exportPptx(page,path.join(dir,'flow.pptx'),'flowDeck')
   ok('网页按真实行框测量混排、字距与空白，导出回读逐行相同，修改宽度自动重排，缺字库报告定位到对象')
 }
-withStudio(async page=>{await vectors(page);await typography(page)}).catch(e=>{console.error(e);process.exitCode=1})
+async function decomposition(page){
+  const result=await page.evaluate(async({card,projection})=>{
+    const api=Yingye,p=api.parse(card)
+    const complex=api.parse(card.replace('background:#6fdac8','background:linear-gradient(135deg,#6fdac8,#ffaa11)'))
+    complex.slides[0].id='complex'
+    const panel=api.parse(projection).slides[0]
+    panel.interactions=[{id:'go',on:{event:'click',sourceId:'src'},mode:'once',effects:[{targetId:'text',type:'fade'}]}]
+    p.slides.push(complex.slides[0],panel)
+    p.delivery={requires:[{slideId:'cover',objectId:'headline',ability:'editText'},{slideId:'cover',objectId:'jump',ability:'jump'},
+      {slideId:'one',objectId:'src',ability:'click'},{slideId:'one',objectId:'text',ability:'editText'}]}
+    window.cards=p
+    const original=JSON.stringify(p)
+    const plan=api.planExport(p),file=await api.exportPptx(p)
+    const audit=await api.verifyExport(file,{plan}),back=await api.importPptx(file)
+    const zip=await JSZip.loadAsync(file)
+    const checks=[]
+    for(const i of [0,2,3]){
+      const xml=await zip.file('ppt/slides/slide'+(i+1)+'.xml').async('string')
+      const layers=api.inspectLayout(back.project,i).elements
+      const comparison=await api.compareExport(p,i,await api.renderSlide(back.project,i))
+      checks.push({images:(xml.match(/<p:pic>/g)||[]).length,paths:(xml.match(/<a:custGeom>/g)||[]).length,mae:comparison.mae,
+        ids:layers.map(l=>[l.id,l.type,l.jump||'']),errors:api.validate(back.project),triggers:back.project.slides[i].interactions})
+    }
+    return {checks,untouched:original===JSON.stringify(p),errors:audit.errors}
+  },{card:"<article data-slide=\"cover\"><div data-id=\"card\" style=\"position:absolute;top:72px;left:80px;width:500px;height:320px;overflow:hidden;background:#eaf1fd;border-radius:30px\"><div data-id=\"circle\" style=\"background:#6fdac8;position:absolute;top:-90px;right:-50px;width:240px;height:240px;border-radius:50%\"></div><h2 data-id=\"headline\" style=\"position:absolute;top:70px;left:44px;width:300px\">Editable</h2><span data-id=\"jump\" data-jump=\"next\" style=\"position:absolute;left:44px;top:180px\">下一页</span></div></article><article data-slide=\"next\"><h1>Next</h1></article>",projection:"<article data-slide=\"one\" style=\"perspective:900px\"><div data-id=\"panel\" style=\"position:absolute;left:220px;top:120px;width:420px;height:320px;background:#ABCDEF;transform:rotateY(24deg) skewY(-8deg)\"><div data-id=\"src\" style=\"position:absolute;left:20px;top:28px;width:100px;height:100px;background:#C83532;border-radius:50%\"></div><div data-id=\"text\" style=\"position:absolute;left:48px;top:204px;width:300px;font-size:22px\">项目文字</div></div></article>"})
+  assert.deepEqual(result.errors,[]);assert.equal(result.untouched,true)
+  const [solid,gradient,projection]=result.checks
+  assert.equal(solid.images,0);assert.equal(solid.paths,1)
+  assert.equal(gradient.images,1)
+  for(const report of [solid,gradient]){
+    assert.deepEqual(report.errors,[])
+    assert.ok(report.mae<.45,report.mae)
+    assert.deepEqual(report.ids.find(a=>a[0]==='jump'),['jump','text','next'])
+    assert.deepEqual(report.ids.find(a=>a[0]==='headline'),['headline','text',''])
+  }
+  assert.equal(projection.images,0);assert.equal(projection.paths,2)
+  assert.equal(projection.triggers[0].on.sourceId,'src')
+  assert.equal(projection.triggers[0].effects[0].targetId,'text')
+  assert.deepEqual(projection.ids.find(a=>a[0]==='text'),['text','text',''])
+  await exportPptx(page,path.join(dir,'cards.pptx'),'cards')
+  ok('圆角容器保留标题和跳转，纯色装饰裁为可改路径，渐变仅局部转图，回读像素平均误差均小于 0.45')
+  ok('透视组合投影为独立矢量和近似旋转文本，触发源与目标的引用保持一致')
+}
+withStudio(async page=>{await vectors(page);await typography(page);await decomposition(page)}).catch(e=>{console.error(e);process.exitCode=1})
